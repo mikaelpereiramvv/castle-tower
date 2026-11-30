@@ -64,3 +64,17 @@ update public.contas set tentativas = 0, bloqueios = 0, bloqueado_ate = null
 
 -- 10) Apagar uma cidade pelo id (veja o id em Table Editor → cidades). Não tem volta!
 -- delete from public.cidades where id = 'cole-o-id-aqui';
+
+-- 8) Saldo de gemas de cada vila (o saldo agora fica no servidor)
+select c.nome as cidade, c.apelido, w.gemas, w.atualizado_em
+  from public.carteiras w
+  join public.cidades c on c.id = w.cidade_id
+ order by w.gemas desc;
+
+-- 9) Extrato de gemas de uma vila (troque o nome)
+select e.criado_em, e.qtd, e.motivo, e.saldo
+  from public.gemas_extrato e
+  join public.cidades c on c.id = e.cidade_id
+ where lower(c.nome) = lower('Porto Seguro')
+ order by e.criado_em desc
+ limit 50;

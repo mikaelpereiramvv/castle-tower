@@ -38,6 +38,10 @@ Com isso, os jogadores ganham:
 - **Navios**: enviar madeira, peixe ou moedas para outra cidade (precisa de um Cais de pesca; chega em 10 min; até 5 por dia).
 - **Fundadores**: as 5 primeiras cidades ganham 1.000 gemas automaticamente, com um aviso de prêmio ao entrar.
 
+### Gemas no servidor
+
+O saldo de gemas de cada vila fica no Supabase (tabela `carteiras`), e não no aparelho. O jogador não consegue alterar o próprio saldo: gastar, ganhar por anúncio (até 8 por dia), o prêmio da Prefeitura (uma vez por nível) e os presentes passam por funções do servidor, e tudo fica registrado em `gemas_extrato`. Veja saldos e extratos com as consultas 8 e 9 de `supabase/painel.sql`.
+
 ### Painel do criador
 
 Use as consultas de `supabase/painel.sql` no **SQL Editor**:

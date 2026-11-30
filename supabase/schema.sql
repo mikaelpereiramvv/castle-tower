@@ -229,17 +229,182 @@ create trigger premiar_fundadores
   after insert on public.cidades
   for each row execute function public.premiar_fundadores();
 
--- O jogo chama esta função para receber os presentes pendentes (cada um só uma vez)
-create or replace function public.resgatar_presentes()
-returns setof public.presentes
-language sql
+-- ---------- Carteira de gemas (o saldo vive no servidor) ----------
+-- O jogador não consegue alterar o próprio saldo: só as funções abaixo mexem nele.
+create table if not exists public.carteiras (
+  cidade_id      uuid primary key references public.cidades (id) on delete cascade,
+  gemas          integer not null default 60 check (gemas >= 0),
+  atualizado_em  timestamptz not null default now()
+);
+alter table public.carteiras enable row level security;
+revoke all on public.carteiras from anon, authenticated;
+
+-- Extrato: toda entrada e saída de gemas fica registrada
+create table if not exists public.gemas_extrato (
+  id         bigint generated always as identity primary key,
+  cidade_id  uuid not null references public.cidades (id) on delete cascade,
+  qtd        integer not null,
+  motivo     text not null,
+  saldo      integer not null,
+  criado_em  timestamptz not null default now()
+);
+create index if not exists gemas_extrato_cidade on public.gemas_extrato (cidade_id, criado_em desc);
+alter table public.gemas_extrato enable row level security;
+revoke all on public.gemas_extrato from anon, authenticated;
+
+-- Vilas que já existiam: o saldo inicial é o que estava salvo na nuvem (até 100.000)
+insert into public.carteiras (cidade_id, gemas)
+select id,
+       case when jsonb_typeof(estado -> 'rec' -> 'gemas') = 'number'
+            then least(greatest(floor((estado -> 'rec' ->> 'gemas')::numeric), 0), 100000)::integer
+            else 60 end
+  from public.cidades
+on conflict (cidade_id) do nothing;
+
+-- Toda vila nova começa com 60 gemas
+create or replace function public.criar_carteira()
+returns trigger
+language plpgsql
 security definer
 set search_path = ''
 as $$
-  update public.presentes
-     set resgatado_em = now()
-   where para = public.minha_cidade() and resgatado_em is null
-  returning *;
+begin
+  insert into public.carteiras (cidade_id) values (new.id) on conflict (cidade_id) do nothing;
+  return new;
+end;
+$$;
+revoke all on function public.criar_carteira() from public, anon, authenticated;
+drop trigger if exists criar_carteira on public.cidades;
+create trigger criar_carteira
+  after insert on public.cidades
+  for each row execute function public.criar_carteira();
+
+-- Uso interno: soma (ou subtrai) gemas e registra no extrato. Não pode deixar o saldo negativo.
+create or replace function public.mover_gemas(p_cidade uuid, p_qtd integer, p_motivo text)
+returns integer
+language plpgsql
+security definer
+set search_path = ''
+as $$
+declare
+  v_saldo integer;
+begin
+  if p_cidade is null then
+    raise exception 'vila não encontrada';
+  end if;
+  insert into public.carteiras (cidade_id) values (p_cidade) on conflict (cidade_id) do nothing;
+  update public.carteiras
+     set gemas = gemas + p_qtd, atualizado_em = now()
+   where cidade_id = p_cidade and gemas + p_qtd >= 0
+  returning gemas into v_saldo;
+  if v_saldo is null then
+    raise exception 'gemas insuficientes';
+  end if;
+  insert into public.gemas_extrato (cidade_id, qtd, motivo, saldo) values (p_cidade, p_qtd, left(p_motivo, 80), v_saldo);
+  return v_saldo;
+end;
+$$;
+revoke all on function public.mover_gemas(uuid, integer, text) from public, anon, authenticated;
+
+-- Saldo da minha vila
+create or replace function public.minhas_gemas()
+returns integer
+language plpgsql
+security definer
+set search_path = ''
+as $$
+declare
+  v_cidade uuid := public.minha_cidade();
+  v_saldo  integer;
+begin
+  if v_cidade is null then
+    raise exception 'vila não encontrada';
+  end if;
+  insert into public.carteiras (cidade_id) values (v_cidade) on conflict (cidade_id) do nothing;
+  select gemas into v_saldo from public.carteiras where cidade_id = v_cidade;
+  return v_saldo;
+end;
+$$;
+
+-- Gastar gemas (acelerar obra, contratar construtor...). Devolve o novo saldo.
+create or replace function public.gastar_gemas(p_qtd integer, p_motivo text default 'gasto')
+returns integer
+language plpgsql
+security definer
+set search_path = ''
+as $$
+begin
+  if p_qtd is null or p_qtd < 1 or p_qtd > 100000 then
+    raise exception 'quantidade inválida';
+  end if;
+  return public.mover_gemas(public.minha_cidade(), -p_qtd, 'gasto: ' || coalesce(p_motivo, ''));
+end;
+$$;
+
+-- Anúncio recompensado: +5 gemas, até 8 por dia
+create or replace function public.gemas_anuncio()
+returns integer
+language plpgsql
+security definer
+set search_path = ''
+as $$
+declare
+  v_cidade uuid := public.minha_cidade();
+  v_hoje   integer;
+begin
+  select count(*) into v_hoje from public.gemas_extrato
+   where cidade_id = v_cidade and motivo = 'anúncio' and criado_em > now() - interval '1 day';
+  if v_hoje >= 8 then
+    raise exception 'limite de anúncios de hoje';
+  end if;
+  return public.mover_gemas(v_cidade, 5, 'anúncio');
+end;
+$$;
+
+-- Prêmio por nível da Prefeitura: +20 gemas, uma única vez por nível (2 a 20)
+create or replace function public.gemas_prefeitura(p_nivel integer)
+returns integer
+language plpgsql
+security definer
+set search_path = ''
+as $$
+declare
+  v_cidade uuid := public.minha_cidade();
+  v_saldo  integer;
+begin
+  if p_nivel between 2 and 20 and not exists (
+    select 1 from public.gemas_extrato where cidade_id = v_cidade and motivo = 'prefeitura nível ' || p_nivel
+  ) then
+    return public.mover_gemas(v_cidade, 20, 'prefeitura nível ' || p_nivel);
+  end if;
+  return public.minhas_gemas();
+end;
+$$;
+
+-- O jogo chama esta função para receber os presentes pendentes (cada um só uma vez).
+-- As gemas entram direto na carteira do servidor.
+drop function if exists public.resgatar_presentes();
+create function public.resgatar_presentes()
+returns setof public.presentes
+language plpgsql
+security definer
+set search_path = ''
+as $$
+declare
+  v_cidade uuid := public.minha_cidade();
+  r public.presentes;
+begin
+  for r in
+    update public.presentes
+       set resgatado_em = now()
+     where para = v_cidade and resgatado_em is null
+    returning *
+  loop
+    perform public.mover_gemas(v_cidade, r.gemas, 'presente: ' || r.motivo);
+    return next r;
+  end loop;
+  return;
+end;
 $$;
 
 -- Só para o criador do jogo, pelo SQL Editor: dar gemas a uma cidade (pelo nome ou pelo id)
@@ -286,6 +451,14 @@ $$;
 revoke all on function public.premiar_fundadores() from public, anon, authenticated;
 revoke all on function public.resgatar_presentes() from public, anon;
 grant execute on function public.resgatar_presentes() to authenticated;
+revoke all on function public.minhas_gemas() from public, anon;
+revoke all on function public.gastar_gemas(integer, text) from public, anon;
+revoke all on function public.gemas_anuncio() from public, anon;
+revoke all on function public.gemas_prefeitura(integer) from public, anon;
+grant execute on function public.minhas_gemas() to authenticated;
+grant execute on function public.gastar_gemas(integer, text) to authenticated;
+grant execute on function public.gemas_anuncio() to authenticated;
+grant execute on function public.gemas_prefeitura(integer) to authenticated;
 -- dar_gemas e dar_gemas_todos ficam bloqueadas para os jogadores
 revoke all on function public.dar_gemas(text, integer, text) from public, anon, authenticated;
 revoke all on function public.dar_gemas_todos(integer, text) from public, anon, authenticated;
