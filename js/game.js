@@ -1770,6 +1770,27 @@ function frame(now) {
   requestAnimationFrame(frame);
 }
 
+// ---------- atualizações do app ----------
+// Procura versão nova ao abrir e ao voltar para o app. Se chegar logo no início, recarrega sozinho;
+// no meio do jogo, só avisa (para não interromper).
+const abertoEm = Date.now();
+function registrarAtualizacoes() {
+  try {
+    if (!('serviceWorker' in navigator) || !location.protocol.startsWith('http')) return;
+    const tinhaControle = !!navigator.serviceWorker.controller;
+    let recarregou = false;
+    navigator.serviceWorker.addEventListener('controllerchange', () => {
+      if (!tinhaControle || recarregou) return;
+      if (Date.now() - abertoEm < 20000) { recarregou = true; salvar(); location.reload(); }
+      else toast('✨ Versão nova do jogo instalada! Feche e abra o app para ver as novidades.', 'bom');
+    });
+    navigator.serviceWorker.register('./sw.js', { updateViaCache: 'none' }).then(reg => {
+      reg.update().catch(() => {});
+      document.addEventListener('visibilitychange', () => { if (!document.hidden) reg.update().catch(() => {}); });
+    }).catch(() => {});
+  } catch (e) { /* sem SW */ }
+}
+
 async function iniciar() {
   resize();
   await carregarAssets();
@@ -1782,6 +1803,6 @@ async function iniciar() {
   $('#loading').remove();
   requestAnimationFrame(t => { last = t; frame(t); });
   iniciarOnline();
-  try { if ('serviceWorker' in navigator && location.protocol.startsWith('http')) navigator.serviceWorker.register('./sw.js').catch(() => {}); } catch (e) { /* sem SW */ }
+  registrarAtualizacoes();
 }
 iniciar();
