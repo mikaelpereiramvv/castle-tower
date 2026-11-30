@@ -43,3 +43,24 @@ select c.nome as cidade, p.gemas, p.motivo, p.tipo, p.criado_em, p.resgatado_em
   from public.presentes p
   join public.cidades c on c.id = p.para
  order by p.criado_em desc;
+
+-- 7) Contas (apelido + aniversário): quem está protegido, quantos aparelhos e se está bloqueado
+select c.nome as cidade, c.apelido, (select count(*) from public.acessos a where a.cidade_id = c.id) as aparelhos,
+       k.tentativas, k.bloqueado_ate, k.criado_em as conta_criada_em
+  from public.cidades c
+  left join public.contas k on k.cidade_id = c.id
+ order by k.criado_em desc nulls last;
+
+-- 8) Cidades sem conta e com o mesmo apelido (possíveis duplicadas)
+select apelido, count(*) as vilas, string_agg(nome || ' (' || pop || ' moradores)', ', ') as quais
+  from public.cidades c
+ where not exists (select 1 from public.contas k where k.cidade_id = c.id)
+ group by public.chave_apelido(apelido), apelido
+having count(*) > 1;
+
+-- 9) Desbloquear uma conta (troque o apelido)
+update public.contas set tentativas = 0, bloqueios = 0, bloqueado_ate = null
+ where apelido_chave = public.chave_apelido('Apelido do jogador');
+
+-- 10) Apagar uma cidade pelo id (veja o id em Table Editor → cidades). Não tem volta!
+-- delete from public.cidades where id = 'cole-o-id-aqui';

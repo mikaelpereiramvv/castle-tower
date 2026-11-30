@@ -20,6 +20,17 @@ O jogo já vem ligado ao projeto Supabase em `js/online.js`. Para funcionar, fa�
 1. **SQL Editor → New query**: cole todo o conteúdo de `supabase/schema.sql` e clique em **Run**. Isso cria as tabelas de cidades, navios e presentes, com as regras de segurança.
 2. **Authentication → Sign In / Providers**: ative **Allow anonymous sign-ins** (o jogador entra só com o nome da cidade, sem e-mail).
 
+> Atualizou o jogo? Rode o `supabase/schema.sql` de novo **antes** de publicar a versão nova. Ele é idempotente e mantém as cidades que já existem.
+
+### Conta com apelido + aniversário (sem e-mail)
+
+- Ao fundar a vila, o jogador escolhe um **apelido único** e informa o **dia e mês do aniversário**, que funciona como senha.
+- Em outro aparelho (app instalado, Safari, outro celular), ele toca em **Já tenho uma vila** e entra na **mesma vila**, sem criar outra.
+- O aniversário fica guardado só como hash: nem o criador do jogo consegue ver a data.
+- 5 erros seguidos bloqueiam a vila por 1 h, e cada novo bloqueio dobra o tempo (2 h, 4 h…).
+- Na criação aparece um **código de recuperação** (`FAROL-XXXX-XXXX`) para quem esquecer a data (**Esqueci a data**).
+- Quem já jogava antes vê a tela **Proteja sua vila** ao abrir o jogo. Se aquele aparelho tinha uma vila duplicada, o jogo mostra as duas lado a lado e apaga a que o jogador não escolher.
+
 Com isso, os jogadores ganham:
 - Cidade salva na nuvem a cada 30 s.
 - Ranking real (Prosperidade, Riqueza, Segurança, Saúde).
@@ -75,7 +86,8 @@ Dica: imagens do Gemini costumam ter 1–2 MB cada. Para o jogo carregar rápido
 
 ## Limitações conhecidas (é um protótipo)
 
-- A conta é sem e-mail: se o jogador apagar os dados do navegador, perde o acesso à cidade. Próximo passo: permitir vincular um e-mail.
+- A conta é sem e-mail: se o jogador esquecer o aniversário que usou **e** perder o código de recuperação, só o criador consegue ajudar (pelo painel). Como só existem 366 datas possíveis, a proteção depende do bloqueio de tentativas.
+- Jogar na mesma vila em dois aparelhos **ao mesmo tempo** não é recomendado: vale o que for salvo por último. Ao voltar para o app, o jogo carrega o progresso mais novo do outro aparelho.
 - Timers e economia ainda rodam no aparelho, então um jogador experiente pode trapacear (inclusive nas notas do ranking). Na versão de lançamento isso passa a ser validado no servidor.
 
 ## Estrutura

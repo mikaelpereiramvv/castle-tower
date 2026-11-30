@@ -1046,7 +1046,9 @@ function sheetCidade() {
   }).join('');
   const penal = Math.max(0, (s.imposto - 0.10) * 150);
   const conta = on.logado()
-    ? `<p class="conta">☁️ Online como <b>${esc(s.apelido || 'Intendente')}</b> · salvo na nuvem a cada 30 s</p>`
+    ? (on.temConta
+      ? `<p class="conta">☁️ Online como <b>${esc(s.apelido || 'Intendente')}</b> · salvo na nuvem a cada 30 s. Para abrir esta vila em outro aparelho, toque em "Já tenho uma vila" e use seu apelido e aniversário.</p>`
+      : '<button class="btn azul" data-action="ir-proteger">🔑 Proteger minha vila (abrir em outros aparelhos)</button>')
     : on.disponivel() ? '<button class="btn azul" data-action="ir-online">☁️ Entrar online (ranking real e vizinhos)</button>' : '<p class="dica">Modo offline.</p>';
   return `<h2>🏛️ ${esc(s.nome)}</h2>${conta}
     <div class="stats">
@@ -1115,7 +1117,7 @@ function sheetRankingOnline() {
   else if (dados === 'erro') corpo = '<p class="alerta-txt">Sem conexão com o servidor agora. Tente de novo em instantes.</p>';
   else if (!dados.length || (ui.rankTab === 'vizinhos' && !dados.length)) corpo = '<p class="dica">Ainda não há outras cidades. Mande o link do jogo para seus amigos!</p>';
   else corpo = `<ol class="rank">${dados.map((c, i) => {
-    const eu = c.id === (on.usuario && on.usuario.id);
+    const eu = c.id === on.cidadeId;
     const val = ui.rankTab === 'vizinhos' ? `${ico('pop')} ${fmt(Number(c.pop) || 0)}` : Math.round(Number(c[ui.rankTab]) || 0);
     return `<li class="${eu ? 'eu' : 'clicavel'}" ${eu ? '' : `data-action="visitar" data-cid="${esc(c.id)}"`}>
       <span class="pos">${ui.rankTab === 'vizinhos' ? '⛵' : i + 1}</span>
@@ -1201,7 +1203,7 @@ async function zarpar() {
   }
 }
 async function checarPresentes() {
-  if (!on.logado()) return;
+  if (!on.logado() || !$("#codigo-modal").hidden) return;
   try {
     const lista = await on.resgatarPresentes();
     if (!lista.length) return;
@@ -1269,52 +1271,189 @@ function linhaNuvem() {
 }
 let sincronizando = false;
 async function sincronizar() {
-  if (!on.logado() || ui.visita || sincronizando) return;
+  if (!on.logado() || ui.visita || sincronizando || puxando) return;
   sincronizando = true;
   try { salvar(); await on.salvar(linhaNuvem()); ui.nuvemOk = Date.now(); }
   catch (e) { console.warn('Falha ao salvar na nuvem', e); }
   finally { sincronizando = false; }
 }
-function mostrarEntrada() {
-  $('#in-cidade').value = s.nome && s.nome !== 'Porto do Farol' ? s.nome : '';
-  $('#in-apelido').value = s.apelido || '';
+// ---------- conta: apelido + dia/mês de aniversário ----------
+const MESES = ['janeiro', 'fevereiro', 'março', 'abril', 'maio', 'junho', 'julho', 'agosto', 'setembro', 'outubro', 'novembro', 'dezembro'];
+const limpo = v => String(v || '').trim().replace(/\s+/g, ' ');
+function prepararDatas() {
+  const d = $('#in-dia'), m = $('#in-mes');
+  if (d.options.length) return;
+  d.innerHTML = '<option value="">Dia</option>' + Array.from({ length: 31 }, (_, i) => `<option value="${i + 1}">${i + 1}</option>`).join('');
+  m.innerHTML = '<option value="">Mês</option>' + MESES.map((n, i) => `<option value="${i + 1}">${n}</option>`).join('');
+}
+// modo: 'fundar' (vila nova), 'proteger' (vila sem conta), 'entrar' (conta existente), 'recuperar' (esqueci a data)
+function mostrarEntrada(modo) {
+  prepararDatas();
+  ui.enBase = on.logado() ? 'proteger' : 'fundar';
+  if (!modo || modo === 'base') modo = ui.enBase;
+  ui.enModo = modo;
+  const fundar = modo === 'fundar', proteger = modo === 'proteger', entrar = modo === 'entrar', rec = modo === 'recuperar';
+  $('#en-titulo').textContent = fundar ? 'Bem-vindo ao Porto do Farol!' : proteger ? 'Proteja sua vila' : rec ? 'Recuperar minha vila' : 'Entrar na minha vila';
+  $('#en-sub').textContent = fundar ? 'Dê um nome ao seu porto. Ele vai aparecer no ranking e outros jogadores poderão visitá-lo e mandar navios.'
+    : proteger ? 'Crie seu acesso para abrir esta mesma vila no app instalado, no navegador ou em outro celular, sem criar outra.'
+    : rec ? 'Digite seu apelido, o código de recuperação e escolha uma nova data de aniversário para entrar.'
+    : 'Digite o apelido e a data de aniversário que você usou ao proteger sua vila.';
+  $('#en-aba-base').textContent = ui.enBase === 'fundar' ? 'Nova vila' : 'Esta vila';
+  $('#en-aba-base').classList.toggle('on', fundar || proteger);
+  $('#en-aba-entrar').classList.toggle('on', entrar || rec);
+  $('#lb-cidade').hidden = !fundar;
+  $('#lb-codigo').hidden = !rec;
+  $('#ajuda-apelido').hidden = !(fundar || proteger);
+  $('#lb-data').textContent = rec ? 'Nova data (dia e mês do seu aniversário)' : 'Dia e mês do seu aniversário';
+  $('#ajuda-data').hidden = entrar;
+  $('#bt-esqueci').hidden = !entrar;
+  $('#bt-offline').hidden = !fundar;
+  $('#bt-entrar').textContent = textoBotaoEntrada();
+  if (fundar) $('#in-cidade').value = s.nome && s.nome !== 'Porto do Farol' ? s.nome : '';
+  if (!$('#in-apelido').value) $('#in-apelido').value = s.apelido && s.apelido !== 'Intendente' ? s.apelido : '';
   $('#entrada-erro').textContent = '';
   $('#entrada').hidden = false;
 }
+const textoBotaoEntrada = () => ({ fundar: 'Fundar minha vila', proteger: 'Proteger minha vila', entrar: 'Entrar', recuperar: 'Recuperar e entrar' }[ui.enModo] || 'Continuar');
+
+function erroAmigavel(e) {
+  const msg = String((e && (e.message || e.msg)) || e || '');
+  const cod = String((e && e.code) || '');
+  if (/apelido_em_uso/.test(msg)) return 'Esse apelido já é de outra vila. Se a vila for sua, toque em "Já tenho uma vila".';
+  if (/apelido_invalido/.test(msg)) return 'O apelido precisa ter de 2 a 20 letras.';
+  if (/data_invalida/.test(msg)) return 'Essa data não existe. Confira o dia e o mês.';
+  if (/ja_tem_conta/.test(msg)) return 'Esta vila já está protegida.';
+  if (/anonymous/i.test(msg)) return 'O login sem e-mail está desligado no Supabase (Authentication → Sign In / Providers → Allow anonymous sign-ins).';
+  if (/permission denied|42501|row-level security/i.test(msg + cod)) return 'O banco recusou o acesso. Rode de novo o arquivo supabase/schema.sql (versão atualizada) no SQL Editor.';
+  if (/does not exist|PGRST20[0-9]|schema cache|42P01|42883/i.test(msg + cod)) return 'O banco está desatualizado. Rode o arquivo supabase/schema.sql no SQL Editor.';
+  if (/fetch|network|load failed|sem conexão/i.test(msg)) return 'Sem conexão com o servidor. Verifique a internet e tente de novo.';
+  return `Não foi possível agora. (detalhe: ${(cod ? cod + ' ' : '') + msg.slice(0, 140)})`;
+}
+function erroConta(r) {
+  if (r.erro === 'nao_encontrado') return 'Não achei nenhuma vila protegida com esse apelido. Confira se digitou igual.';
+  if (r.erro === 'bloqueado') {
+    const ate = new Date(r.ate), hoje = ate.toDateString() === new Date().toDateString();
+    const h = ate.toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit' });
+    return `Muitas tentativas erradas. Por segurança, esta vila só aceita uma nova tentativa ${hoje ? 'às ' + h : 'em ' + ate.toLocaleDateString('pt-BR') + ' às ' + h}.`;
+  }
+  const resto = Math.max(0, r.restantes ?? 0);
+  const quem = r.erro === 'codigo' ? 'Código de recuperação errado.' : 'Data de aniversário errada.';
+  return `${quem} ${resto === 1 ? 'Resta 1 tentativa' : `Restam ${resto} tentativas`} antes de bloquear por um tempo.`;
+}
+
 async function entrarOnline() {
-  const nome = $('#in-cidade').value.trim().replace(/\s+/g, ' ');
-  const apelido = $('#in-apelido').value.trim().replace(/\s+/g, ' ');
-  if (nome.length < 3 || nome.length > 24) return ($('#entrada-erro').textContent = 'O nome da cidade precisa ter de 3 a 24 letras.');
-  if (apelido.length < 2 || apelido.length > 20) return ($('#entrada-erro').textContent = 'Seu apelido precisa ter de 2 a 20 letras.');
-  s.nome = nome; s.apelido = apelido; salvar(); // o nome fica guardado mesmo se a conexão falhar
+  const erro = t => ($('#entrada-erro').textContent = t);
+  const modo = ui.enModo || 'fundar';
+  const nome = limpo($('#in-cidade').value);
+  const apelido = limpo($('#in-apelido').value);
+  const dia = Number($('#in-dia').value), mes = Number($('#in-mes').value);
+  const codigo = limpo($('#in-codigo').value);
+  if (modo === 'fundar' && (nome.length < 3 || nome.length > 24)) return erro('O nome da cidade precisa ter de 3 a 24 letras.');
+  if (apelido.length < 2 || apelido.length > 20) return erro('O apelido precisa ter de 2 a 20 letras.');
+  if (!dia || !mes) return erro('Escolha o dia e o mês do seu aniversário.');
+  if (modo === 'recuperar' && codigo.replace(/[^a-z0-9]/gi, '').length < 8) return erro('Digite o código de recuperação completo (FAROL-XXXX-XXXX).');
   const bt = $('#bt-entrar');
-  bt.disabled = true; bt.textContent = 'Fundando a cidade…';
+  bt.disabled = true; bt.textContent = 'Aguarde…'; erro('');
   try {
     if (!on.disponivel()) throw new Error('sem conexão');
-    if (!on.logado()) await on.entrar(nome, apelido);
-    s.nome = nome; s.apelido = apelido; delete s.offline;
-    await on.salvar(linhaNuvem());
-    salvar();
+    if (modo === 'entrar' || modo === 'recuperar') {
+      ui.pendente = { apelido, dia, mes, codigo: modo === 'recuperar' ? codigo : null };
+      const r = await on.entrarConta(apelido, dia, mes, 'verificar', ui.pendente.codigo);
+      if (!r || !r.ok) return erro(erroConta(r || {}));
+      if (r.conflito) return mostrarEscolha(r);
+      return await carregarDaConta(modo === 'recuperar' ? 'Vila recuperada! Use a nova data nas próximas vezes.' : null);
+    }
+    // fundar ou proteger
+    await on.garantirSessao();
+    if (!(await on.apelidoLivre(apelido))) return erro(erroAmigavel(new Error('apelido_em_uso')));
+    if (modo === 'fundar') s.nome = nome;
+    s.apelido = apelido; delete s.offline; salvar();
+    await on.salvar(linhaNuvem()); // funda (se ainda não existe) ou atualiza a vila na nuvem
+    const cod = await on.criarConta(apelido, dia, mes);
     $('#entrada').hidden = true;
-    toast(`🏛️ ${nome} foi fundada! Agora você aparece no ranking.`, 'bom');
-    await checarPresentes();
-    checarNavios();
-    on.enviadosHoje().then(n => { ui.enviadosHoje = n; }).catch(() => {});
-    setTimeout(() => oferecerInstalacao(), 1500);
+    mostrarCodigo(cod); // presentes e navios aparecem depois que o jogador guardar o código
+    toast(modo === 'fundar' ? `🏛️ ${s.nome} foi fundada! Agora você aparece no ranking.` : '🔑 Vila protegida! Entre nela em qualquer aparelho com seu apelido e aniversário.', 'bom');
   } catch (e) {
     console.warn(e);
-    const msg = String((e && (e.message || e.msg)) || e || '');
-    const cod = String((e && e.code) || '');
-    let txt;
-    if (/anonymous/i.test(msg)) txt = 'O login sem e-mail está desligado no Supabase (Authentication → Sign In / Providers → Allow anonymous sign-ins).';
-    else if (/permission denied|42501/i.test(msg + cod)) txt = 'O banco recusou o acesso. Rode de novo o arquivo supabase/schema.sql (versão atualizada) no SQL Editor.';
-    else if (/does not exist|PGRST205|schema cache|42P01/i.test(msg + cod)) txt = 'As tabelas do jogo não foram encontradas. Rode o arquivo supabase/schema.sql no SQL Editor.';
-    else if (/fetch|network|load failed|sem conexão/i.test(msg)) txt = 'Sem conexão com o servidor. Verifique a internet e tente de novo.';
-    else txt = 'Não foi possível entrar agora.';
-    $('#entrada-erro').textContent = `${txt} (detalhe: ${(cod ? cod + ' ' : '') + msg.slice(0, 140)})`;
+    erro(erroAmigavel(e));
   } finally {
-    bt.disabled = false; bt.textContent = 'Começar a jogar';
+    bt.disabled = false; bt.textContent = textoBotaoEntrada();
   }
+}
+const nivelVila = c => (Number(c.pop) || 0) + (Number(c.nivel) || 1) * 50;
+function mostrarEscolha(r) {
+  const opc = [['conta', r.conta, 'Vila da sua conta'], ['aparelho', r.aparelho, 'Vila deste aparelho']];
+  const melhor = nivelVila(r.conta) >= nivelVila(r.aparelho) ? 'conta' : 'aparelho';
+  $('#escolha-lista').innerHTML = opc.map(([k, c, rot]) => {
+    const quando = c.atualizado_em ? new Date(c.atualizado_em).toLocaleDateString('pt-BR') : '';
+    return `<button class="btn ${k === melhor ? 'verde' : 'azul'}" data-action="escolher" data-acao="${k}">
+      <span>${esc(c.nome)} ${k === melhor ? '<span class="selo">⭐ mais desenvolvida</span>' : ''}</span>
+      <small>${rot} · 👥 ${fmt(c.pop || 0)} moradores · Prefeitura ${Number(c.nivel) || 1}${quando ? ' · salva em ' + quando : ''}</small></button>`;
+  }).join('');
+  $('#escolha-erro').textContent = '';
+  $('#entrada').hidden = true;
+  $('#escolha').hidden = false;
+}
+async function escolherVila(acao) {
+  const p = ui.pendente;
+  if (!p) return;
+  $('#escolha-lista').querySelectorAll('button').forEach(b => { b.disabled = true; });
+  try {
+    const r = await on.entrarConta(p.apelido, p.dia, p.mes, acao, p.codigo);
+    if (!r || !r.ok) { $('#escolha-erro').textContent = erroConta(r || {}); return; }
+    $('#escolha').hidden = true;
+    await carregarDaConta(acao === 'conta' ? 'A outra vila foi apagada. Agora só existe esta.' : 'Esta vila foi mantida na sua conta e a cópia foi apagada.');
+  } catch (e) {
+    console.warn(e);
+    $('#escolha-erro').textContent = erroAmigavel(e);
+  } finally {
+    $('#escolha-lista').querySelectorAll('button').forEach(b => { b.disabled = false; });
+  }
+}
+// troca a vila deste aparelho pela que está salva na conta
+async function carregarDaConta(extra) {
+  const c = await on.minhaCidade();
+  if (c && c.estado) {
+    s = c.estado;
+    progressoOffline();
+    sim(0.001);
+  }
+  if (c) { s.nome = c.nome; s.apelido = c.apelido; }
+  delete s.offline;
+  ui.pendente = null;
+  salvar();
+  centrar(15, 15);
+  fecharSheet();
+  $('#entrada').hidden = true;
+  $('#escolha').hidden = true;
+  atualizarHUD();
+  toast(`☁️ Bem-vindo de volta à ${s.nome}!${extra ? ' ' + extra : ''}`, 'bom');
+  await depoisDeEntrar();
+}
+async function depoisDeEntrar() {
+  await checarPresentes();
+  checarNavios();
+  on.enviadosHoje().then(n => { ui.enviadosHoje = n; }).catch(() => {});
+}
+function mostrarCodigo(cod) {
+  ui.codigo = cod;
+  $('#codigo-txt').textContent = cod;
+  $('#codigo-modal').hidden = false;
+}
+// Ao voltar para o app: se outro aparelho salvou depois, carrega a versão mais nova.
+let puxando = false;
+async function puxarNuvem() {
+  if (!on.logado() || ui.visita || puxando) return;
+  puxando = true;
+  const base = ui.ocultoEm || s.lastReal || 0;
+  try {
+    const c = await on.minhaCidade();
+    if (c && c.estado && (c.estado.lastReal || 0) > base + 5000) {
+      s = c.estado; s.nome = c.nome; s.apelido = c.apelido;
+      progressoOffline(); sim(0.001); salvar(); atualizarHUD();
+      toast('☁️ Carreguei o progresso mais recente do seu outro aparelho.', 'bom');
+    }
+  } catch (e) { console.warn(e); } finally { puxando = false; }
 }
 async function iniciarOnline() {
   if (!(await on.iniciar())) return;
@@ -1330,6 +1469,7 @@ async function iniciarOnline() {
       if (c) { s.nome = c.nome; s.apelido = c.apelido; }
       await sincronizar();
     } catch (e) { console.warn(e); }
+    if (!on.temConta) mostrarEntrada('proteger'); // vilas antigas: criar o acesso com apelido + aniversário
   } else if (!s.offline) {
     mostrarEntrada();
   }
@@ -1371,6 +1511,14 @@ document.addEventListener('click', e => {
     case 'cidade': return abrirSheet('cidade');
     case 'ranking': abrirSheet('ranking'); if (on.logado()) carregarRanking(ui.rankTab); return;
     case 'entrar': return entrarOnline();
+    case 'en-modo': return mostrarEntrada(b.dataset.m);
+    case 'escolher': return escolherVila(b.dataset.acao);
+    case 'escolha-cancelar': $('#escolha').hidden = true; ui.pendente = null; return mostrarEntrada('entrar');
+    case 'codigo-copiar':
+      try { navigator.clipboard.writeText(ui.codigo || ''); toast('📋 Código copiado. Guarde num lugar seguro.', 'bom'); } catch (e) { toast('Não deu para copiar: tire um print da tela.'); }
+      return;
+    case 'codigo-ok': $('#codigo-modal').hidden = true; depoisDeEntrar().finally(() => setTimeout(() => oferecerInstalacao(), 800)); return;
+    case 'ir-proteger': fecharSheet(); return mostrarEntrada('proteger');
     case 'offline': {
       const n = $('#in-cidade').value.trim().replace(/\s+/g, ' '), a = $('#in-apelido').value.trim().replace(/\s+/g, ' ');
       if (n.length >= 3) s.nome = n.slice(0, 24);
@@ -1410,7 +1558,14 @@ document.addEventListener('click', e => {
     case 'rank': ui.rankTab = b.dataset.k; if (on.logado()) return carregarRanking(ui.rankTab); break;
     case 'speed': s.speed = Number(b.dataset.v); toast(s.speed > 1 ? `Modo teste: tempo ${s.speed}× mais rápido.` : 'Velocidade normal.'); break;
     case 'pre-reset': ui.confirmar = 'reset'; break;
-    case 'reset': try { localStorage.removeItem(SAVE_KEY); } catch (e) { /* ignora */ } on.sair().catch(() => {}); s = novoJogo(); equilibrar(); centrar(15, 15); fecharSheet(); toast('Nova cidade fundada!', 'bom'); if (on.disponivel()) setTimeout(mostrarEntrada, 300); return;
+    case 'reset': {
+      const tinha = on.temConta;
+      try { localStorage.removeItem(SAVE_KEY); } catch (e) { /* ignora */ }
+      on.sair().catch(() => {}).finally(() => { if (on.disponivel()) setTimeout(() => mostrarEntrada('fundar'), 300); });
+      s = novoJogo(); equilibrar(); centrar(15, 15); fecharSheet();
+      toast(tinha ? 'Nova cidade neste aparelho. A antiga continua salva na sua conta.' : 'Nova cidade fundada!', 'bom');
+      return;
+    }
 
     case 'anuncio': s.anuncios.n++; s.rec.gemas += 5; toast('+5 💎 (anúncio simulado)', 'bom'); break;
     case 'construtor': { const c = 250 * (s.construtores - 1); if (s.rec.gemas >= c && s.construtores < 5) { s.rec.gemas -= c; s.construtores++; toast(`Novo construtor contratado! Agora são ${s.construtores}.`, 'bom'); } break; }
@@ -1433,7 +1588,7 @@ window.addEventListener('beforeinstallprompt', e => { e.preventDefault(); ui.ins
 window.addEventListener('appinstalled', () => { $('#instalar').hidden = true; });
 window.addEventListener('resize', () => { resize(); limitarCam(); });
 document.addEventListener('visibilitychange', () => {
-  if (document.hidden) { salvar(); sincronizar(); } else { last = performance.now(); checarNavios(); checarPresentes(); }
+  if (document.hidden) { salvar(); ui.ocultoEm = s.lastReal; sincronizar(); } else { last = performance.now(); puxarNuvem(); checarNavios(); checarPresentes(); }
 });
 
 // ---------- laço principal ----------

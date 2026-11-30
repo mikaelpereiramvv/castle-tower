@@ -210,7 +210,14 @@ h3 { margin: 18px 0 6px; font-size: 15px; }
   font: inherit; font-size: 16px; padding: 11px 12px; border-radius: 10px; border: 2px solid var(--borda); background: #fbf1dc;
   -webkit-user-select: text; user-select: text; color: var(--azul);
 }
-#entrada input:focus { outline: 3px solid var(--laranja); border-color: var(--laranja); }
+#entrada select {
+  font: inherit; font-size: 16px; padding: 10px 8px; border-radius: 10px; border: 2px solid var(--borda); background: #fbf1dc; color: var(--azul); flex: 1;
+}
+#entrada .campo { text-align: left; font-weight: 700; font-size: 14px; display: flex; flex-direction: column; gap: 4px; }
+#entrada .data { display: flex; gap: 8px; }
+#entrada .ajuda { font-weight: 400; font-size: 12px; color: #4a5875; line-height: 1.35; }
+#entrada .tabs button { padding: 8px 6px; }
+#entrada select:focus, #entrada input:focus { outline: 3px solid var(--laranja); border-color: var(--laranja); }
 .erro { color: #c0473f; font-weight: 600; min-height: 1em; }
 .conta { background: #e3f0e6; border-radius: 10px; padding: 8px 10px; font-size: 13px; margin: 4px 0 10px; }
 .rank li.clicavel { cursor: pointer; }
@@ -236,3 +243,10 @@ h3 { margin: 18px 0 6px; font-size: 15px; }
 h2, h3, .btn, .chip, #nav button, .ind small, .card b, .nv, .seg button, .rank .pos, .rank b, .premio-gemas,
 #placeinfo b, #visita b, .indh b, .stats b, .upg b, .oferta b { font-weight: 400 !important; }
 #nav button { font-size: 14px; letter-spacing: 0; }
+
+/* contas: escolha de vila e código de recuperação */
+.escolha-lista { display: flex; flex-direction: column; gap: 8px; }
+.escolha-lista .btn { display: flex; flex-direction: column; align-items: flex-start; text-align: left; gap: 2px; padding: 12px 14px; }
+.escolha-lista .btn small { font-family: inherit; font-size: 13px; opacity: .92; }
+.escolha-lista .selo { font-size: 12px; background: #ffd27a; color: #2a190d; border-radius: 6px; padding: 1px 6px; }
+.codigo { font-family: var(--pixel); font-size: 28px; letter-spacing: 2px; background: #fbf1dc; border: 2px dashed var(--madeira); border-radius: 10px; padding: 12px 6px; -webkit-user-select: all; user-select: all; }

@@ -5,10 +5,20 @@ const SUPABASE_URL = 'https://rrrfdwtdlygfandtcncs.supabase.co';
 const SUPABASE_KEY = 'sb_publishable_vGcqqgvTpRZ7zzR6hSYyJw_x4csISB9';
 
 let sb = null;
-export let usuario = null;
+export let usuario = null;   // sessão deste aparelho (anônima)
+export let cidadeId = null;  // cidade que este aparelho joga
+export let temConta = false; // a cidade já está protegida por apelido + aniversário?
 
 export function disponivel() { return !!sb; }
-export function logado() { return !!(sb && usuario); }
+export function logado() { return !!(sb && usuario && cidadeId); }
+
+async function lerConta() {
+  if (!usuario) { cidadeId = null; temConta = false; return; }
+  const { data, error } = await sb.rpc('minha_conta');
+  if (error) throw error;
+  cidadeId = (data && data.cidade_id) || null;
+  temConta = !!(data && data.tem_conta);
+}
 
 export async function iniciar() {
   try {
@@ -19,6 +29,7 @@ export async function iniciar() {
     const { data } = await sb.auth.getSession();
     usuario = data.session ? data.session.user : null;
     sb.auth.onAuthStateChange((_ev, sessao) => { usuario = sessao ? sessao.user : null; });
+    try { await lerConta(); } catch (e) { console.warn('Não foi possível ler a conta', e); }
     return true;
   } catch (e) {
     console.warn('Supabase indisponível', e);
@@ -27,25 +38,65 @@ export async function iniciar() {
   }
 }
 
-// Conta sem e-mail (login anônimo): o jogador só escolhe o nome da cidade.
-export async function entrar(nome, apelido) {
-  const { data, error } = await sb.auth.signInAnonymously({ options: { data: { nome, apelido } } });
+// Sessão anônima deste aparelho. A vila em si fica ligada à conta (apelido + aniversário).
+export async function garantirSessao() {
+  if (usuario) return usuario;
+  const { data, error } = await sb.auth.signInAnonymously();
   if (error) throw error;
   usuario = data.user;
+  await lerConta();
   return usuario;
 }
 
-export async function sair() { if (sb) await sb.auth.signOut(); usuario = null; }
+// Sai só neste aparelho: a vila continua salva na conta.
+export async function sair() {
+  if (!sb) return;
+  try { if (usuario) await sb.rpc('sair_deste_aparelho'); } catch (e) { /* ignora */ }
+  await sb.auth.signOut();
+  usuario = null; cidadeId = null; temConta = false;
+}
 
 export async function minhaCidade() {
-  const { data, error } = await sb.from('cidades').select('nome, apelido, estado, atualizado_em').eq('id', usuario.id).maybeSingle();
+  if (!cidadeId) return null;
+  const { data, error } = await sb.from('cidades').select('nome, apelido, estado, atualizado_em').eq('id', cidadeId).maybeSingle();
   if (error) throw error;
   return data;
 }
 
 export async function salvar(linha) {
-  const { error } = await sb.from('cidades').upsert({ id: usuario.id, ...linha, atualizado_em: new Date().toISOString() });
+  const agora = new Date().toISOString();
+  if (cidadeId) {
+    const { error } = await sb.from('cidades').update({ ...linha, atualizado_em: agora }).eq('id', cidadeId);
+    if (error) throw error;
+    return;
+  }
+  // primeira vez: funda a cidade (o banco recusa se este aparelho já joga outra)
+  const { error } = await sb.from('cidades').insert({ id: usuario.id, ...linha, atualizado_em: agora });
   if (error) throw error;
+  cidadeId = usuario.id;
+}
+
+export async function apelidoLivre(apelido) {
+  const { data, error } = await sb.rpc('apelido_livre', { p_apelido: apelido });
+  if (error) throw error;
+  return !!data;
+}
+
+// Protege a vila deste aparelho. Devolve o código de recuperação (mostrado uma vez só).
+export async function criarConta(apelido, dia, mes) {
+  const { data, error } = await sb.rpc('criar_conta', { p_apelido: apelido, p_dia: dia, p_mes: mes });
+  if (error) throw error;
+  temConta = true;
+  return data;
+}
+
+// acao: 'verificar' | 'conta' | 'aparelho'. Com codigo, dia/mes viram a nova data.
+export async function entrarConta(apelido, dia, mes, acao = 'verificar', codigo = null) {
+  await garantirSessao();
+  const { data, error } = await sb.rpc('entrar_conta', { p_apelido: apelido, p_dia: dia, p_mes: mes, p_acao: acao, p_codigo: codigo });
+  if (error) throw error;
+  if (data && data.ok && !data.conflito) { cidadeId = data.cidade_id; temConta = true; }
+  return data;
 }
 
 const CAMPOS = 'id, nome, apelido, pop, nivel, prosperidade, riqueza, seguranca, saude, atualizado_em';
@@ -57,7 +108,7 @@ export async function ranking(cat) {
 }
 
 export async function vizinhos() {
-  const { data, error } = await sb.from('cidades').select(CAMPOS).neq('id', usuario.id).order('atualizado_em', { ascending: false }).limit(30);
+  const { data, error } = await sb.from('cidades').select(CAMPOS).neq('id', cidadeId || usuario.id).order('atualizado_em', { ascending: false }).limit(30);
   if (error) throw error;
   return data || [];
 }
@@ -89,7 +140,7 @@ export async function receber() {
 // Navios que eu enviei hoje (para mostrar quantos ainda posso mandar)
 export async function enviadosHoje() {
   const desde = new Date(Date.now() - 86400e3).toISOString();
-  const { count, error } = await sb.from('envios').select('id', { count: 'exact', head: true }).eq('de', usuario.id).gt('criado_em', desde);
+  const { count, error } = await sb.from('envios').select('id', { count: 'exact', head: true }).eq('de', cidadeId).gt('criado_em', desde);
   if (error) throw error;
   return count || 0;
 }
