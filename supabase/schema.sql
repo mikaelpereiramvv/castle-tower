@@ -29,6 +29,11 @@ create index if not exists cidades_atualizado   on public.cidades (atualizado_em
 
 alter table public.cidades enable row level security;
 
+-- Permissões básicas (projetos novos do Supabase podem não expor tabelas automaticamente).
+-- Quem pode ver/alterar cada linha continua definido pelas políticas (RLS) abaixo.
+grant usage on schema public to anon, authenticated;
+grant select, insert, update on public.cidades to authenticated;
+
 -- Qualquer jogador logado pode ver as cidades (ranking e visitas)
 drop policy if exists "jogadores veem cidades" on public.cidades;
 create policy "jogadores veem cidades" on public.cidades
@@ -61,6 +66,7 @@ create index if not exists envios_para on public.envios (para, recebido, chega_e
 create index if not exists envios_de   on public.envios (de, criado_em desc);
 
 alter table public.envios enable row level security;
+grant select on public.envios to authenticated;
 
 -- Cada jogador vê só os navios que enviou ou que vai receber.
 -- Não há política de insert/update: navios só são criados e recebidos pelas funções abaixo.

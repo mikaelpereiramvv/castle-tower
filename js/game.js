@@ -1232,6 +1232,7 @@ async function entrarOnline() {
   const apelido = $('#in-apelido').value.trim().replace(/\s+/g, ' ');
   if (nome.length < 3 || nome.length > 24) return ($('#entrada-erro').textContent = 'O nome da cidade precisa ter de 3 a 24 letras.');
   if (apelido.length < 2 || apelido.length > 20) return ($('#entrada-erro').textContent = 'Seu apelido precisa ter de 2 a 20 letras.');
+  s.nome = nome; s.apelido = apelido; salvar(); // o nome fica guardado mesmo se a conexão falhar
   const bt = $('#bt-entrar');
   bt.disabled = true; bt.textContent = 'Fundando a cidade…';
   try {
@@ -1248,10 +1249,15 @@ async function entrarOnline() {
     setTimeout(() => oferecerInstalacao(), 1500);
   } catch (e) {
     console.warn(e);
-    const msg = String(e && e.message || '');
-    $('#entrada-erro').textContent = /anonymous/i.test(msg)
-      ? 'O login sem e-mail está desligado no Supabase (Authentication → Sign In / Providers → Allow anonymous sign-ins).'
-      : 'Não foi possível conectar agora. Verifique a internet ou jogue offline e entre depois.';
+    const msg = String((e && (e.message || e.msg)) || e || '');
+    const cod = String((e && e.code) || '');
+    let txt;
+    if (/anonymous/i.test(msg)) txt = 'O login sem e-mail está desligado no Supabase (Authentication → Sign In / Providers → Allow anonymous sign-ins).';
+    else if (/permission denied|42501/i.test(msg + cod)) txt = 'O banco recusou o acesso. Rode de novo o arquivo supabase/schema.sql (versão atualizada) no SQL Editor.';
+    else if (/does not exist|PGRST205|schema cache|42P01/i.test(msg + cod)) txt = 'As tabelas do jogo não foram encontradas. Rode o arquivo supabase/schema.sql no SQL Editor.';
+    else if (/fetch|network|load failed|sem conexão/i.test(msg)) txt = 'Sem conexão com o servidor. Verifique a internet e tente de novo.';
+    else txt = 'Não foi possível entrar agora.';
+    $('#entrada-erro').textContent = `${txt} (detalhe: ${(cod ? cod + ' ' : '') + msg.slice(0, 140)})`;
   } finally {
     bt.disabled = false; bt.textContent = 'Começar a jogar';
   }
@@ -1311,7 +1317,12 @@ document.addEventListener('click', e => {
     case 'cidade': return abrirSheet('cidade');
     case 'ranking': abrirSheet('ranking'); if (on.logado()) carregarRanking(ui.rankTab); return;
     case 'entrar': return entrarOnline();
-    case 'offline': s.offline = true; salvar(); $('#entrada').hidden = true; toast('Jogando offline. Você pode entrar online depois em 🏛️ Cidade.'); setTimeout(() => oferecerInstalacao(), 1200); return;
+    case 'offline': {
+      const n = $('#in-cidade').value.trim().replace(/\s+/g, ' '), a = $('#in-apelido').value.trim().replace(/\s+/g, ' ');
+      if (n.length >= 3) s.nome = n.slice(0, 24);
+      if (a.length >= 2) s.apelido = a.slice(0, 20);
+    }
+      s.offline = true; salvar(); $('#entrada').hidden = true; toast('Jogando offline. Você pode entrar online depois em 🏛️ Cidade.'); setTimeout(() => oferecerInstalacao(), 1200); return;
     case 'premio-ok': $('#premio').hidden = true; setTimeout(() => oferecerInstalacao(), 800); return;
     case 'instalar-agora':
       if (ui.installEvt) { ui.installEvt.prompt(); ui.installEvt.userChoice.then(r => { if (r.outcome === 'accepted') toast('📲 Instalado! O ícone está na sua tela inicial.', 'bom'); }).catch(() => {}); ui.installEvt = null; }
