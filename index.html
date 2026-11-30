@@ -52,13 +52,35 @@
   <div id="entrada" hidden>
     <div class="caixa">
       <img class="farol-img" src="assets/farol.png" alt="">
-      <h2>Funde sua cidade</h2>
-      <p class="sub">Dê um nome ao seu porto. Ele vai aparecer no ranking e outros jogadores poderão visitá-lo e mandar navios.</p>
-      <label>Nome da cidade<input id="in-cidade" maxlength="24" autocomplete="off" placeholder="Ex.: Porto da Neblina"></label>
-      <label>Seu apelido<input id="in-apelido" maxlength="20" autocomplete="off" placeholder="Ex.: Capitã Lia"></label>
-      <button class="btn" id="bt-entrar" data-action="entrar">Começar a jogar</button>
+      <h2 id="en-titulo">Bem-vindo ao Porto do Farol!</h2>
+      <p class="sub" id="en-sub"></p>
+      <div class="seg tabs" id="en-abas">
+        <button data-action="en-modo" data-m="base" id="en-aba-base">Nova vila</button>
+        <button data-action="en-modo" data-m="entrar" id="en-aba-entrar">Já tenho uma vila</button>
+      </div>
+      <label id="lb-cidade">Nome da cidade<input id="in-cidade" maxlength="24" autocomplete="off" placeholder="Ex.: Porto da Neblina"></label>
+      <label>Apelido<input id="in-apelido" maxlength="20" autocomplete="off" autocapitalize="words" placeholder="Ex.: Capitã Lia">
+        <small class="ajuda" id="ajuda-apelido">É como sua vila aparece no ranking. Não pode ser igual ao de outro jogador.</small></label>
+      <label id="lb-codigo" hidden>Código de recuperação<input id="in-codigo" maxlength="20" autocomplete="off" autocapitalize="characters" placeholder="FAROL-XXXX-XXXX"></label>
+      <div class="campo">
+        <span id="lb-data">Dia e mês do seu aniversário</span>
+        <div class="data"><select id="in-dia" aria-label="Dia"></select><select id="in-mes" aria-label="Mês"></select></div>
+        <small class="ajuda" id="ajuda-data">🔑 Essa data é a sua senha. Você vai usá-la para entrar na sua vila em outro celular, no navegador ou no app instalado. Ela não aparece para ninguém e não é usada para mais nada.</small>
+      </div>
+      <button class="btn" id="bt-entrar" data-action="entrar">Fundar minha vila</button>
       <small id="entrada-erro" class="erro"></small>
-      <button class="btn link" data-action="offline">Jogar offline, sem conta</button>
+      <button class="btn link" id="bt-esqueci" data-action="en-modo" data-m="recuperar" hidden>Esqueci a data</button>
+      <button class="btn link" id="bt-offline" data-action="offline">Jogar offline, sem conta</button>
+    </div>
+  </div>
+
+  <div id="escolha" class="modal" hidden>
+    <div class="caixa">
+      <h2>Você tem duas vilas</h2>
+      <p class="sub">Este aparelho estava com outra vila. Escolha qual fica na sua conta: a outra será apagada para não existirem duplicadas.</p>
+      <div id="escolha-lista" class="escolha-lista"></div>
+      <small id="escolha-erro" class="erro"></small>
+      <button class="btn link" data-action="escolha-cancelar">Cancelar</button>
     </div>
   </div>
 
@@ -87,6 +109,17 @@
       </ol>
       <p id="instalar-outro" class="sub" hidden>No menu do navegador (⋮), toque em <b>Instalar app</b> ou <b>Adicionar à tela inicial</b>.</p>
       <button class="btn link" data-action="instalar-depois">Agora não</button>
+    </div>
+  </div>
+
+  <div id="codigo-modal" class="modal" hidden>
+    <div class="caixa">
+      <div class="brilho">📜</div>
+      <h2>Guarde seu código de recuperação</h2>
+      <div class="codigo" id="codigo-txt"></div>
+      <p class="sub">Se esquecer qual data usou, este código devolve sua vila. Tire um print agora: ele não aparece de novo.</p>
+      <button class="btn azul" data-action="codigo-copiar">Copiar código</button>
+      <button class="btn verde" data-action="codigo-ok">Já guardei</button>
     </div>
   </div>
 
