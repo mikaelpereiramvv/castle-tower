@@ -84,6 +84,7 @@ Dica: imagens do Gemini costumam ter 1–2 MB cada. Para o jogo carregar rápido
 - 3 terrenos para explorar (expansão de território).
 - Ranking real online (ou contra cidades fictícias no modo offline).
 - Loja com preços "em breve" (compras ainda desligadas), anúncio simulado e contratação de construtores com gemas.
+- **Mudar de lugar**: toque numa construção → ↔️ Mudar de lugar → toque no mapa → ✓ (grátis, também para decorações e obras em andamento).
 - Funciona offline e salva o progresso no próprio aparelho; calcula a produção enquanto você está fora (até 8 h).
 
 ## Limitações conhecidas (é um protótipo)

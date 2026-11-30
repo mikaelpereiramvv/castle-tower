@@ -184,6 +184,13 @@ function ocupacao() {
   }
   return g;
 }
+// ocupação sem um prédio (para mover ele sem que ele "bata" nele mesmo)
+function ocupacaoSem(id) {
+  const g = ocupacao();
+  for (const [k, p] of g) if (p.id === id) g.delete(k);
+  return g;
+}
+const occPlacing = () => (ui.placing && ui.placing.mover ? ocupacaoSem(ui.placing.mover) : ocupacao());
 function motivoInvalido(t, x, y, occ = ocupacao()) {
   const n = B[t].size;
   for (let i = 0; i < n; i++) for (let j = 0; j < n; j++) {
@@ -783,15 +790,20 @@ function render(t) {
   desenharNevoa(t);
 
   // prédios em ordem de profundidade
-  const lista = s.predios.map(p => ({ p, k: def(p).piso ? p.x + p.y - 1000 : p.x + p.y + def(p).size * 2 }));
+  const movendo = ui.placing && ui.placing.mover;
+  const lista = s.predios.filter(p => p.id !== movendo).map(p => ({ p, k: def(p).piso ? p.x + p.y - 1000 : p.x + p.y + def(p).size * 2 }));
   if (!ui.visita) for (const a of andarilhos) lista.push({ npc: a, p: { x: a.x }, k: a.x + a.y + 2.01 });
-  if (ui.placing) lista.push({ ghost: true, p: { t: ui.placing.t, x: ui.placing.x, y: ui.placing.y, nivel: 1, estado: 'ok' }, k: ui.placing.x + ui.placing.y + B[ui.placing.t].size * 2 + 0.5 });
+  if (ui.placing) {
+    const orig = movendo ? s.predios.find(q => q.id === movendo) : null;
+    const fantasma = { t: ui.placing.t, x: ui.placing.x, y: ui.placing.y, nivel: orig ? orig.nivel : 1, estado: orig ? orig.estado : 'ok' };
+    lista.push({ ghost: true, p: fantasma, k: def(fantasma).piso ? fantasma.x + fantasma.y - 999 : ui.placing.x + ui.placing.y + B[ui.placing.t].size * 2 + 0.5 });
+  }
   lista.sort((a, b) => a.k - b.k || a.p.x - b.p.x);
   const overlays = [];
   for (const it of lista) {
     if (it.npc) { desenharMorador(it.npc, t); continue; }
     if (it.ghost) {
-      const ok = !motivoInvalido(it.p.t, it.p.x, it.p.y);
+      const ok = !motivoInvalido(it.p.t, it.p.x, it.p.y, occPlacing());
       poly(losango(it.p.x, it.p.y, B[it.p.t].size), ok ? 'rgba(60,170,90,0.45)' : 'rgba(200,60,60,0.45)', ok ? '#2f8a4c' : '#a33');
       desenharPredio(it.p, 0.75);
       continue;
@@ -993,10 +1005,29 @@ function comecarPosicionar(t) {
   $('#nav').hidden = true; $('#placebar').hidden = false;
   atualizarPlacebar();
 }
+// mover um prédio já construído: usa o mesmo modo de posicionar, começando onde ele está
+function comecarMover(p) {
+  fecharSheet();
+  ui.placing = { t: p.t, x: p.x, y: p.y, mover: p.id, de: [p.x, p.y] };
+  $('#nav').hidden = true; $('#placebar').hidden = false;
+  atualizarPlacebar();
+}
+function moverPara(id, x, y) {
+  const p = s.predios.find(q => q.id === id);
+  if (!p) return false;
+  const motivo = motivoInvalido(p.t, x, y, ocupacaoSem(id));
+  if (motivo) return toast(motivo, 'erro'), false;
+  if (x === p.x && y === p.y) return true;
+  p.x = x; p.y = y; delete p._r;
+  salvar();
+  toast(`${def(p).emoji} ${nomeP(p, Math.max(1, p.nivel))} mudou de lugar.`, 'bom');
+  return true;
+}
 function atualizarPlacebar() {
   if (!ui.placing) return;
-  const m = motivoInvalido(ui.placing.t, ui.placing.x, ui.placing.y);
-  $('#placeinfo').innerHTML = `<b>${B[ui.placing.t].emoji} ${Array.isArray(B[ui.placing.t].nome) ? B[ui.placing.t].nome[0] : B[ui.placing.t].nome}</b><br><small>${m ? '⚠️ ' + m : 'Toque no mapa para mover · ✓ para construir'}</small>`;
+  const m = motivoInvalido(ui.placing.t, ui.placing.x, ui.placing.y, occPlacing());
+  const dica = ui.placing.mover ? 'Toque no mapa para escolher o lugar · ✓ para confirmar' : 'Toque no mapa para mover · ✓ para construir';
+  $('#placeinfo').innerHTML = `<b>${B[ui.placing.t].emoji} ${Array.isArray(B[ui.placing.t].nome) ? B[ui.placing.t].nome[0] : B[ui.placing.t].nome}</b><br><small>${m ? '⚠️ ' + m : dica}</small>`;
   $('#place-ok').disabled = !!m;
 }
 function pararPosicionar() {
@@ -1104,6 +1135,7 @@ function sheetPredio(id) {
         <button class="btn" data-action="melhorar" data-id="${p.id}" ${mot ? 'disabled' : ''}>${mot || 'Melhorar'}</button></div>`;
     } else html += `<p class="dica">Nível máximo no protótipo.</p>`;
   }
+  html += `<button class="btn azul" data-action="mover" data-id="${p.id}">↔️ Mudar de lugar</button>`;
   if (p.t !== 'prefeitura') {
     html += ui.confirmar === p.id
       ? `<button class="btn vermelho" data-action="demolir" data-id="${p.id}">Confirmar demolição (sem reembolso)</button>`
@@ -1634,13 +1666,14 @@ document.addEventListener('click', e => {
     case 'close': return fecharSheet();
     case 'build': return comecarPosicionar(b.dataset.t);
     case 'place-ok':
-      if (ui.placing && iniciarConstrucao(ui.placing.t, ui.placing.x, ui.placing.y)) pararPosicionar();
+      if (ui.placing && (ui.placing.mover ? moverPara(ui.placing.mover, ui.placing.x, ui.placing.y) : iniciarConstrucao(ui.placing.t, ui.placing.x, ui.placing.y))) pararPosicionar();
       return;
     case 'place-cancel': return pararPosicionar();
     case 'acelerar': if (p) acelerar(p); break;
     case 'acelerar-lote': { const l = s.lotes[b.dataset.id]; if (l) acelerar(l); break; }
     case 'coletar': if (p) coletar(p); break;
     case 'melhorar': if (p) melhorar(p); break;
+    case 'mover': if (p) return comecarMover(p); break;
     case 'pre-demolir': ui.confirmar = id; break;
     case 'demolir': if (p) return demolir(p); break;
     case 'explorar': return explorar(LOTES.find(l => l.id === b.dataset.id));
