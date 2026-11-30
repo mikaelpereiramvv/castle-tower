@@ -64,8 +64,9 @@ Qualquer imagem que faltar continua aparecendo como forma provisória.
 | Tipo | Arquivos |
 | --- | --- |
 | Terreno | `tile_neve.png`, `tile_agua.png`, `tile_cais.png`, `tile_pedra.png` |
-| Prédios | `casebre.png`, `casa.png`, `cais_pesca.png`, `serraria.png`, `feira.png`, `taverna.png`, `clinica.png`, `guarda.png`, `prefeitura_1.png`, `prefeitura_2.png`, `prefeitura_3.png`, `farol.png`, `obra.png` |
-| Decoração | `arvore.png`, `lampiao.png` |
+| Prédios | `casebre.png`, `casa.png`, `cais_pesca.png`, `serraria.png`, `feira.png`, `moinho.png`, `estaleiro.png`, `taverna.png`, `clinica.png`, `guarda.png`, `igreja.png`, `pista_gelo.png`, `prefeitura_1.png`, `prefeitura_2.png`, `prefeitura_3.png`, `farol.png`, `obra.png` |
+| Decoração | `arvore.png`, `lampiao.png`, `calcada.png`, `barris.png`, `corvo_cerca.png`, `boneco_neve.png`, `arvore_natal.png`, `criancas_neve.png`, `chafariz.png` |
+| Moradores (andam pela vila) | `npc_lenhador.png`, `npc_pescadora.png`, `npc_pescador.png`, `npc_medica.png`, `npc_cachorro.png` — sem o bloco de neve embaixo dos pés |
 | Ícones | `icone_moeda.png`, `icone_gema.png`, `icone_populacao.png`, `icone_madeira.png`, `icone_peixe.png`, `icone_saude.png`, `icone_seguranca.png`, `icone_felicidade.png`, `icone_relogio.png` |
 
 Dica: imagens do Gemini costumam ter 1–2 MB cada. Para o jogo carregar rápido no celular, reduza para ~512 px de largura antes de subir (ou me envie que eu otimizo).
@@ -73,10 +74,12 @@ Dica: imagens do Gemini costumam ter 1–2 MB cada. Para o jogo carregar rápido
 ## O que tem no protótipo
 
 - Mapa isométrico com arrastar, pinça e zoom; neve caindo.
-- 10 tipos de construção com timers, 2 construtores, melhorias até o nível 3 e Prefeitura até o nível 3.
+- 21 construções (prédios e decorações) com timers, 2 construtores, melhorias até o nível 3 e Prefeitura até o nível 3.
 - Produção acumulada: toque nos balões para coletar moedas, madeira e peixe.
 - População, empregos, impostos (0–30%) e 5 indicadores: Economia, Saúde, Segurança, Felicidade e Ambiente.
-- Clínicas e postos da guarda cobrem casas num raio de 6 tiles.
+- Clínicas e torres da guarda cobrem casas num raio de 6 tiles.
+- Moinho reduz o consumo de peixe, estaleiro vende barcos, igreja e pista de patinação deixam a vila mais feliz.
+- Moradores passeiam pela vila (preferem as calçadas): lenhador (serraria), pescadora (cais), pescador (estaleiro), médica (clínica) e um cachorro.
 - Crises (epidemia, roubos, greve) e festival quando a cidade vai bem.
 - 3 terrenos para explorar (expansão de território).
 - Ranking real online (ou contra cidades fictícias no modo offline).

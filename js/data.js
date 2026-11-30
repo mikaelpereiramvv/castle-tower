@@ -16,7 +16,8 @@ export const LOTES = [
 ];
 
 // Ordem do menu de construção
-export const MENU = ['casebre', 'cais', 'serraria', 'feira', 'taverna', 'clinica', 'guarda', 'farol', 'arvore', 'lampiao'];
+export const MENU = ['casebre', 'cais', 'serraria', 'feira', 'moinho', 'estaleiro', 'taverna', 'clinica', 'guarda', 'igreja', 'pista', 'farol',
+  'arvore', 'lampiao', 'calcada', 'barris', 'corvo', 'boneco', 'natal', 'criancas', 'chafariz'];
 
 // max: quantidade permitida por nível da Prefeitura [PF1, PF2, PF3]
 export const B = {
@@ -67,10 +68,34 @@ export const B = {
     resumo: 'Saúde em raio de 6 · custa 2 moedas/min', desc: 'Protege a saúde das casas ao redor (raio 6). Evita epidemias.',
   },
   guarda: {
-    nome: 'Posto da guarda', size: 2, emoji: '🛡️', img: 'guarda', cobre: 'seguranca', raio: 6, manut: 2,
+    nome: 'Torre da guarda', size: 2, emoji: '🛡️', img: 'guarda', cobre: 'seguranca', raio: 6, manut: 2,
     parede: '#9aa3b5', lado: '#727b90', telhado: '#2e3a5c', altura: 34,
     custo: { moedas: 500, madeira: 60 }, tempo: 600, jobs: 5, unlock: 2, max: [0, 1, 2],
     resumo: 'Segurança em raio de 6 · custa 2 moedas/min', desc: 'Protege as casas ao redor (raio 6) contra roubos.',
+  },
+  moinho: {
+    nome: 'Moinho', size: 2, emoji: '🌾', img: 'moinho', comida: 0.2,
+    parede: '#e9e4d8', lado: '#bfb8a8', telhado: '#5b3b2a', altura: 34,
+    custo: { moedas: 300, madeira: 60 }, tempo: 600, jobs: 3, unlock: 2, max: [0, 1, 2],
+    resumo: '−20% no consumo de peixe', desc: 'Faz pão para a vila: a população passa a comer menos peixe (até −40% com dois moinhos).',
+  },
+  estaleiro: {
+    nome: 'Estaleiro', size: 2, emoji: '⛵', img: 'estaleiro', agua: true,
+    parede: '#8a6246', lado: '#6b4a33', telhado: '#5b3b2a', altura: 22,
+    custo: { moedas: 400, madeira: 80 }, tempo: 900, jobs: 6, prod: { moedas: 10 }, poluicao: 2, unlock: 2, max: [0, 1, 2],
+    resumo: '+10 moedas/min · precisa de água', desc: 'Constrói e conserta barcos para vender. Precisa ficar encostado no mar.',
+  },
+  igreja: {
+    nome: 'Igreja', size: 2, emoji: '⛪', img: 'igreja', manut: 1,
+    parede: '#e9e4d8', lado: '#bfb8a8', telhado: '#a8473c', altura: 32,
+    custo: { moedas: 600, madeira: 80 }, tempo: 1200, jobs: 2, fel: 6, unlock: 2, max: [0, 1, 1],
+    resumo: '+Felicidade · custa 1 moeda/min', desc: 'Reúne a comunidade e deixa a vila mais feliz.',
+  },
+  pista: {
+    nome: 'Pista de patinação', size: 3, emoji: '⛸️', img: 'pista_gelo', manut: 2,
+    parede: '#bfe3f5', lado: '#8fb9d1', telhado: null, altura: 8,
+    custo: { moedas: 1500, madeira: 150 }, tempo: 3600, jobs: 2, fel: 9, unlock: 3, max: [0, 0, 1],
+    resumo: '+Felicidade · custa 2 moedas/min', desc: 'Diversão de inverno para todas as idades. Grande alegria para a vila.',
   },
   farol: {
     nome: 'Farol', size: 1, emoji: '🗼', img: 'farol', agua: true,
@@ -88,7 +113,52 @@ export const B = {
     custo: { moedas: 40 }, tempo: 5, unlock: 1, max: [6, 12, 20],
     resumo: '+1 Segurança', desc: 'Ilumina as ruas: um pouco mais de Segurança.',
   },
+  calcada: {
+    nome: 'Calçada', size: 1, emoji: '🧱', img: 'calcada', deco: true, piso: true,
+    custo: { moedas: 15 }, tempo: 3, unlock: 1, max: [20, 40, 60],
+    resumo: 'Caminho de pedra', desc: 'Calçada de pedra para ligar os prédios. Os moradores passeiam por ela.',
+  },
+  barris: {
+    nome: 'Barris', size: 1, emoji: '🛢️', img: 'barris', deco: true,
+    custo: { moedas: 40 }, tempo: 5, unlock: 1, max: [3, 6, 10],
+    resumo: '+Felicidade (decoração)', desc: 'Barris e caixotes do porto.',
+  },
+  corvo: {
+    nome: 'Cerca do corvo', size: 1, emoji: '🐦‍⬛', img: 'corvo_cerca', deco: true,
+    custo: { moedas: 30 }, tempo: 5, unlock: 1, max: [3, 6, 10],
+    resumo: '+Felicidade (decoração)', desc: 'Um corvo curioso que vigia a vila.',
+  },
+  boneco: {
+    nome: 'Boneco de neve', size: 1, emoji: '⛄', img: 'boneco_neve', deco: true, fel: 1,
+    custo: { moedas: 60 }, tempo: 5, unlock: 1, max: [2, 4, 6],
+    resumo: '+1 Felicidade', desc: 'As crianças adoram.',
+  },
+  natal: {
+    nome: 'Árvore de Natal', size: 1, emoji: '🎄', img: 'arvore_natal', deco: true, fel: 2,
+    custo: { moedas: 150 }, tempo: 10, unlock: 1, max: [1, 2, 3],
+    resumo: '+2 Felicidade', desc: 'Enfeitada e cheia de presentes.',
+  },
+  criancas: {
+    nome: 'Guerra de neve', size: 1, emoji: '❄️', img: 'criancas_neve', deco: true, fel: 2,
+    custo: { moedas: 120 }, tempo: 10, unlock: 2, max: [0, 2, 3],
+    resumo: '+2 Felicidade', desc: 'Crianças brincando na neve: sinal de uma vila feliz.',
+  },
+  chafariz: {
+    nome: 'Chafariz', size: 2, emoji: '⛲', img: 'chafariz', deco: true, fel: 3, verde: 2,
+    custo: { moedas: 400, madeira: 20 }, tempo: 60, unlock: 2, max: [0, 1, 2],
+    resumo: '+3 Felicidade · +Ambiente', desc: 'Um chafariz congelado no centro da praça.',
+  },
 };
+
+// Moradores que passeiam pela vila: aparecem quando existe o prédio de onde eles vêm.
+// olha: 1 = a arte olha para a direita; −1 = para a esquerda. alt = altura em px de mundo.
+export const MORADORES = [
+  { img: 'npc_lenhador', de: 'serraria', alt: 40, olha: -1, vel: 0.55 },
+  { img: 'npc_pescadora', de: 'cais', alt: 38, olha: 1, vel: 0.6 },
+  { img: 'npc_pescador', de: 'estaleiro', alt: 38, olha: -1, vel: 0.6 },
+  { img: 'npc_medica', de: 'clinica', alt: 38, olha: 1, vel: 0.65 },
+  { img: 'npc_cachorro', pop: 12, alt: 20, olha: -1, vel: 1.1 },
+];
 
 // Cidades fictícias para o ranking do protótipo
 // ind: [economia, saude, seguranca, felicidade, ambiente]
