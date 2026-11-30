@@ -2,7 +2,7 @@
 // Observação: no protótipo a simulação roda no navegador (localStorage).
 // Na versão real, timers e economia vão para o servidor.
 
-import { TW, TH, MAP, ILHA, AREA_INICIAL, LOTES, MENU, B, NPC, PACOTES } from './data.js';
+import { TW, TH, MAP, ILHA, AREA_INICIAL, LOTES, MENU, B, NPC, PACOTES, MORADORES } from './data.js';
 import * as on from './online.js';
 
 const SAVE_KEY = 'portoDoFarol.v1';
@@ -64,9 +64,9 @@ for (const t in B) {
 }
 TAM.obra = 2; TAM.placa_terreno = 2; TAM.nevoa_1 = 2; TAM.nevoa_2 = 2;
 // ajuste fino de cada arte: largura relativa ao terreno e quanto ela "afunda" no chão
-const ESC = { lampiao: 0.75, arvore: 0.8, farol: 1.15 };
-const DESCE = { cais_pesca: 0.1, lampiao: 0.02 };
-const ASSETS = ['tile_neve', 'tile_agua', 'tile_cais', 'tile_pedra', 'obra', 'placa_terreno', 'nevoa_1', 'nevoa_2', 'cadeado', ...Object.keys(TAM), ...Object.values(ICON_ASSET)];
+const ESC = { lampiao: 0.55, arvore: 0.8, farol: 1.15, guarda: 0.75, arvore_natal: 0.8, boneco_neve: 0.8, corvo_cerca: 0.75 };
+const DESCE = { cais_pesca: 0.1, lampiao: 0.02, calcada: 0.17 };
+const ASSETS = ['tile_neve', 'tile_agua', 'tile_cais', 'tile_pedra', 'obra', 'placa_terreno', 'nevoa_1', 'nevoa_2', 'cadeado', ...Object.keys(TAM), ...Object.values(ICON_ASSET), ...MORADORES.map(m => m.img)];
 
 function processar(im, nome) {
   const c = document.createElement('canvas');
@@ -345,7 +345,7 @@ function demolir(p) {
 // ---------- simulação (dt em segundos de jogo) ----------
 function sim(dt) {
   checarObras();
-  let popMax = 0, jobs = 0, poll = 0, felB = 0, segB = 0, deco = 0, verde = 0, manut = 0, totPop = 0;
+  let popMax = 0, jobs = 0, poll = 0, felB = 0, segB = 0, deco = 0, verde = 0, manut = 0, totPop = 0, comida = 0;
   const casas = [], serv = { saude: [], seguranca: [] }, ativos = [];
   for (const p of s.predios) {
     const d = def(p);
@@ -356,7 +356,8 @@ function sim(dt) {
     poll += (d.poluicao || 0) * ef(p.nivel);
     felB += (d.fel || 0) * ef(p.nivel);
     segB += d.seg || 0;
-    if (d.deco) deco++;
+    if (d.deco && !d.piso) deco++;
+    comida += d.comida || 0;
     verde += d.verde || 0;
     manut += (d.manut || 0) * p.nivel;
     if (d.cobre) serv[d.cobre].push(p);
@@ -382,7 +383,7 @@ function sim(dt) {
   const pr = pref();
   pr.estoque = Math.min(capDe(pr), (pr.estoque || 0) + impMin * dt / 60);
 
-  const consumo = s.pop * 0.1;
+  const consumo = s.pop * 0.1 * (1 - Math.min(0.4, comida)); // moinhos: pão reduz o peixe consumido
   s.rec.peixe -= consumo * dt / 60;
   const fome = s.rec.peixe <= 0;
   if (fome) s.rec.peixe = 0;
@@ -688,6 +689,92 @@ function desenharPredio(p, alpha = 1, gx = p.x, gy = p.y) {
   return topo;
 }
 
+// ---------- moradores passeando pela vila ----------
+const andarilhos = [];
+const temPredio = t => s.predios.some(p => p.t === t && p.nivel >= 1);
+function passavel(x, y, occ) {
+  if (!terra(x, y) || !liberado(x, y)) return false;
+  const p = occ.get(x + ',' + y);
+  return !p || !!def(p).piso;
+}
+// menor caminho em grade (o mapa é pequeno: 24×24)
+function caminho(occ, x0, y0, x1, y1) {
+  const chave = (x, y) => x * 100 + y, veio = new Map([[chave(x0, y0), null]]), fila = [[x0, y0]];
+  while (fila.length) {
+    const [x, y] = fila.shift();
+    if (x === x1 && y === y1) {
+      const rota = []; let k = chave(x, y);
+      while (k !== null && k !== chave(x0, y0)) { rota.unshift([Math.floor(k / 100), k % 100]); k = veio.get(k); }
+      return rota;
+    }
+    for (const [dx, dy] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) {
+      const nx = x + dx, ny = y + dy, k = chave(nx, ny);
+      if (veio.has(k) || !passavel(nx, ny, occ)) continue;
+      veio.set(k, chave(x, y)); fila.push([nx, ny]);
+    }
+  }
+  return [];
+}
+function livresPerto(occ, cx, cy, raio) {
+  const r = [];
+  for (let y = cy - raio; y <= cy + raio; y++) for (let x = cx - raio; x <= cx + raio; x++) if (passavel(x, y, occ)) r.push([x, y]);
+  return r;
+}
+const sortear = arr => arr[Math.floor(Math.random() * arr.length)];
+function atualizarMoradores(dt) {
+  if (ui.visita || !s.predios) return;
+  const occ = ocupacao();
+  const querem = MORADORES.filter(m => (m.de ? temPredio(m.de) : s.pop >= (m.pop || 0)));
+  for (let i = andarilhos.length - 1; i >= 0; i--) if (!querem.includes(andarilhos[i].m)) andarilhos.splice(i, 1);
+  for (const m of querem) {
+    if (andarilhos.some(a => a.m === m)) continue;
+    const casa = m.de ? s.predios.find(p => p.t === m.de) : pref();
+    const n = casa ? def(casa).size : 1;
+    const op = livresPerto(occ, casa ? casa.x + Math.floor(n / 2) : 14, casa ? casa.y + Math.floor(n / 2) : 14, n + 1);
+    if (!op.length) continue;
+    const [x, y] = sortear(op);
+    andarilhos.push({ m, x, y, rota: [], pausa: Math.random() * 2, dir: m.olha, fase: Math.random() * 10 });
+  }
+  const calcadas = s.predios.filter(p => def(p).piso).map(p => [p.x, p.y]);
+  for (const a of andarilhos) {
+    const tx = Math.round(a.x), ty = Math.round(a.y);
+    if (!passavel(tx, ty, occ)) { // um prédio foi construído em cima: pula para um lugar livre
+      const op = livresPerto(occ, tx, ty, 3);
+      if (op.length) { [a.x, a.y] = sortear(op); a.rota = []; }
+      continue;
+    }
+    if (!a.rota.length) {
+      if ((a.pausa -= dt) > 0) continue;
+      // passeia por perto, preferindo as calçadas
+      const perto = calcadas.filter(([x, y]) => Math.abs(x - tx) + Math.abs(y - ty) <= 10 && passavel(x, y, occ));
+      const alvo = perto.length && Math.random() < 0.6 ? sortear(perto) : sortear(livresPerto(occ, tx, ty, 5));
+      if (alvo) a.rota = caminho(occ, tx, ty, alvo[0], alvo[1]).slice(0, 14);
+      a.pausa = 1.5 + Math.random() * 4;
+      if (!a.rota.length) continue;
+    }
+    const [nx, ny] = a.rota[0];
+    const dx = nx - a.x, dy = ny - a.y, dist = Math.hypot(dx, dy), passo = a.m.vel * dt;
+    const telaDx = dx - dy; // para onde ele anda na tela
+    if (Math.abs(telaDx) > 0.01) a.dir = telaDx > 0 ? 1 : -1;
+    if (dist <= passo) { a.x = nx; a.y = ny; a.rota.shift(); } else { a.x += dx / dist * passo; a.y += dy / dist * passo; }
+    a.fase += dt * 9;
+  }
+}
+function desenharMorador(a, t) {
+  const img = A[a.m.img];
+  if (!img) return;
+  const [cx, cy] = iso(a.x + 0.5, a.y + 0.5);
+  const h = a.m.alt, w = h * img.width / img.height;
+  const anda = a.rota.length > 0, pulo = anda ? Math.abs(Math.sin(a.fase)) * 1.6 : 0;
+  ctx.fillStyle = 'rgba(28,43,74,0.22)';
+  ctx.beginPath(); ctx.ellipse(cx, cy, w * 0.32, w * 0.12, 0, 0, 7); ctx.fill();
+  ctx.save();
+  ctx.translate(cx, cy - pulo);
+  if (a.dir !== a.m.olha) ctx.scale(-1, 1); // vira para o lado em que está andando
+  ctx.drawImage(img, -w / 2, -h, w, h);
+  ctx.restore();
+}
+
 function render(t) {
   ctx.setTransform(1, 0, 0, 1, 0, 0);
   ctx.clearRect(0, 0, cv.width, cv.height);
@@ -696,11 +783,13 @@ function render(t) {
   desenharNevoa(t);
 
   // prédios em ordem de profundidade
-  const lista = s.predios.map(p => ({ p, k: p.x + p.y + def(p).size * 2 }));
+  const lista = s.predios.map(p => ({ p, k: def(p).piso ? p.x + p.y - 1000 : p.x + p.y + def(p).size * 2 }));
+  if (!ui.visita) for (const a of andarilhos) lista.push({ npc: a, p: { x: a.x }, k: a.x + a.y + 2.01 });
   if (ui.placing) lista.push({ ghost: true, p: { t: ui.placing.t, x: ui.placing.x, y: ui.placing.y, nivel: 1, estado: 'ok' }, k: ui.placing.x + ui.placing.y + B[ui.placing.t].size * 2 + 0.5 });
   lista.sort((a, b) => a.k - b.k || a.p.x - b.p.x);
   const overlays = [];
   for (const it of lista) {
+    if (it.npc) { desenharMorador(it.npc, t); continue; }
     if (it.ghost) {
       const ok = !motivoInvalido(it.p.t, it.p.x, it.p.y);
       poly(losango(it.p.x, it.p.y, B[it.p.t].size), ok ? 'rgba(60,170,90,0.45)' : 'rgba(200,60,60,0.45)', ok ? '#2f8a4c' : '#a33');
@@ -955,7 +1044,8 @@ function renderSheet() {
 }
 
 function sheetConstruir() {
-  const cards = MENU.map(t => {
+  const aba = ui.abaConstruir || 'predios';
+  const cards = MENU.filter(t => (aba === 'deco') === !!B[t].deco).map(t => {
     const d = B[t], c = custoNivel(t, 1), qtd = contar(t), mx = maxDe(t);
     let motivo = null;
     if (pf() < d.unlock) motivo = `Prefeitura nível ${d.unlock}`;
@@ -971,7 +1061,8 @@ function sheetConstruir() {
       ${motivo ? `<small class="lock">🔒 ${motivo}</small>` : ''}
     </button>`;
   }).join('');
-  return `<h2>🔨 Construir</h2><p class="sub">Construtores livres: ${s.construtores - ocupados()} de ${s.construtores}</p><div class="grid">${cards}</div>`;
+  const abas = [['predios', '🏠 Prédios'], ['deco', '🎄 Decoração']].map(([k, n]) => `<button class="${aba === k ? 'on' : ''}" data-action="aba-construir" data-k="${k}">${n}</button>`).join('');
+  return `<h2>🔨 Construir</h2><p class="sub">Construtores livres: ${s.construtores - ocupados()} de ${s.construtores}</p><div class="seg tabs">${abas}</div><div class="grid">${cards}</div>`;
 }
 
 function sheetPredio(id) {
@@ -1553,6 +1644,7 @@ document.addEventListener('click', e => {
     case 'pre-demolir': ui.confirmar = id; break;
     case 'demolir': if (p) return demolir(p); break;
     case 'explorar': return explorar(LOTES.find(l => l.id === b.dataset.id));
+    case 'aba-construir': ui.abaConstruir = b.dataset.k; break;
     case 'rank': ui.rankTab = b.dataset.k; if (on.logado()) return carregarRanking(ui.rankTab); break;
     case 'pre-reset': ui.confirmar = 'reset'; break;
     case 'reset': {
@@ -1595,6 +1687,7 @@ function frame(now) {
   if (ui.visita) { render(now); requestAnimationFrame(frame); return; }
   const g = real; // tempo sempre em velocidade normal (saves antigos com 10× ou 60× são ignorados)
   s.clock += g; acc += g;
+  atualizarMoradores(real / 1000);
   let passos = 0;
   while (acc >= 1000 && passos < 120) { sim(1); acc -= 1000; passos++; }
   if (passos >= 120) acc = 0;
