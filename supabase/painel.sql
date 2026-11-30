@@ -78,3 +78,14 @@ select e.criado_em, e.qtd, e.motivo, e.saldo
  where lower(c.nome) = lower('Porto Seguro')
  order by e.criado_em desc
  limit 50;
+
+-- 10) Vilas que perderam o nome (ficaram com o padrão) e possíveis duplicadas.
+--     Nada é apagado: confira a lista e corrija à mão, se precisar. Exemplo de correção:
+--     update public.cidades set nome = 'Porto Seguro', apelido = 'Mika' where id = 'COLE-O-ID-AQUI';
+select c.id, c.nome, c.apelido, c.pop, c.nivel, c.criado_em, c.atualizado_em,
+       (k.cidade_id is not null) as tem_conta, k.apelido_chave as apelido_da_conta
+  from public.cidades c
+  left join public.contas k on k.cidade_id = c.id
+ where c.nome = 'Porto do Farol' or c.apelido = 'Intendente'
+    or lower(c.nome) in (select lower(nome) from public.cidades group by lower(nome) having count(*) > 1)
+ order by lower(c.nome), c.criado_em;

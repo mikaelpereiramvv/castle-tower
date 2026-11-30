@@ -694,3 +694,23 @@ grant execute on function public.minha_conta() to authenticated;
 grant execute on function public.criar_conta(text, integer, integer) to authenticated;
 grant execute on function public.entrar_conta(text, integer, integer, text, text) to authenticated;
 grant execute on function public.sair_deste_aparelho() to authenticated;
+
+-- ---------- Proteção do nome da vila e do capitão ----------
+-- Versões antigas do jogo (ainda em cache em alguns celulares) podiam sobrescrever
+-- o nome com o padrão "Porto do Farol" / "Intendente". O banco agora ignora isso.
+create or replace function public.proteger_nome()
+returns trigger
+language plpgsql
+set search_path = ''
+as $$
+begin
+  if new.nome = 'Porto do Farol' and old.nome <> 'Porto do Farol' then new.nome := old.nome; end if;
+  if new.apelido = 'Intendente' and old.apelido <> 'Intendente' then new.apelido := old.apelido; end if;
+  return new;
+end;
+$$;
+revoke all on function public.proteger_nome() from public, anon, authenticated;
+drop trigger if exists proteger_nome on public.cidades;
+create trigger proteger_nome
+  before update on public.cidades
+  for each row execute function public.proteger_nome();

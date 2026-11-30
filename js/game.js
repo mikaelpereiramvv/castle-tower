@@ -1454,7 +1454,10 @@ function linhaNuvem() {
   const estado = JSON.parse(JSON.stringify({ ...s, lastReal: Date.now(), dispositivo: DISPOSITIVO }, (k, v) => (k === '_r' ? undefined : v)));
   const m = metricas(IND.map(([k]) => s.ind[k]), s.pop, st.rendaMin || 0);
   return {
-    nome: (s.nome || 'Porto do Farol').slice(0, 24), apelido: (s.apelido || 'Intendente').slice(0, 20), estado,
+    // só manda nome e capitão se este aparelho os conhece (nunca sobrescreve com o nome padrão)
+    ...(s.nome && s.nome !== 'Porto do Farol' ? { nome: s.nome.slice(0, 24) } : {}),
+    ...(s.apelido && s.apelido !== 'Intendente' ? { apelido: s.apelido.slice(0, 20) } : {}),
+    estado,
     pop: Math.floor(s.pop), nivel: pf(),
     prosperidade: m.prosperidade, riqueza: m.riqueza, seguranca: m.seguranca, saude: m.saude,
   };
@@ -1651,6 +1654,12 @@ async function puxarNuvem() {
 }
 async function iniciarOnline() {
   if (!(await on.iniciar())) return;
+  if (on.usuario && !on.contaLida) {
+    // servidor fora do ar agora: joga com o que está salvo e tenta de novo depois, sem pedir para fundar outra vila
+    toast('Sem conexão com o servidor. Seu progresso fica salvo e sincroniza quando a conexão voltar.');
+    const tentar = setInterval(async () => { if (await on.tentarLerConta()) { clearInterval(tentar); iniciarOnline(); } }, 30000);
+    return;
+  }
   if (on.logado()) {
     try {
       const c = await on.minhaCidade();

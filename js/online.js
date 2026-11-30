@@ -8,14 +8,16 @@ let sb = null;
 export let usuario = null;   // sessão deste aparelho (anônima)
 export let cidadeId = null;  // cidade que este aparelho joga
 export let temConta = false; // a cidade já está protegida por apelido + aniversário?
+export let contaLida = false; // conseguimos confirmar no servidor qual vila este aparelho joga?
 
 export function disponivel() { return !!sb; }
 export function logado() { return !!(sb && usuario && cidadeId); }
 
 async function lerConta() {
-  if (!usuario) { cidadeId = null; temConta = false; return; }
+  if (!usuario) { cidadeId = null; temConta = false; contaLida = true; return; }
   const { data, error } = await sb.rpc('minha_conta');
   if (error) throw error;
+  contaLida = true;
   cidadeId = (data && data.cidade_id) || null;
   temConta = !!(data && data.tem_conta);
 }
@@ -29,7 +31,10 @@ export async function iniciar() {
     const { data } = await sb.auth.getSession();
     usuario = data.session ? data.session.user : null;
     sb.auth.onAuthStateChange((_ev, sessao) => { usuario = sessao ? sessao.user : null; });
-    try { await lerConta(); } catch (e) { console.warn('Não foi possível ler a conta', e); }
+    // uma falha de rede aqui NÃO pode parecer "aparelho sem vila" (isso criava portos duplicados)
+    for (let i = 0; i < 3 && !contaLida; i++) {
+      try { await lerConta(); } catch (e) { console.warn('Não foi possível ler a conta', e); await new Promise(r => setTimeout(r, 1000 * (i + 1))); }
+    }
     return true;
   } catch (e) {
     console.warn('Supabase indisponível', e);
@@ -46,6 +51,11 @@ export async function garantirSessao() {
   usuario = data.user;
   await lerConta();
   return usuario;
+}
+
+export async function tentarLerConta() {
+  try { await lerConta(); } catch (e) { /* tenta de novo depois */ }
+  return contaLida;
 }
 
 // Sai só neste aparelho: a vila continua salva na conta.
@@ -71,6 +81,9 @@ export async function salvar(linha) {
     return;
   }
   // primeira vez: funda a cidade (o banco recusa se este aparelho já joga outra)
+  if (!contaLida && !(await tentarLerConta())) throw new Error('sem conexão: não foi possível confirmar a conta');
+  if (cidadeId) return salvar(linha);
+  if (!linha.nome || !linha.apelido) throw new Error('nome da vila ausente');
   const { error } = await sb.from('cidades').insert({ id: usuario.id, ...linha, atualizado_em: agora });
   if (error) throw error;
   cidadeId = usuario.id;
