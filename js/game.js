@@ -321,10 +321,41 @@ function melhorar(p) {
   Object.assign(p, { estado: 'obra', alvo: n, inicio: s.clock, fim: s.clock + tempoNivel(p.t, n) * 1000 });
   salvar();
 }
-function acelerar(obj) {
+// ---------- gemas ----------
+// Online, o saldo vive no servidor: o jogo só mostra o valor que o servidor devolve.
+// Offline (ou com o banco antigo), continua como antes, guardado no aparelho.
+async function atualizarGemas() {
+  if (!on.logado() || ui.visita) return;
+  try {
+    const casa = s;
+    for (let n = Math.max(2, (casa.pfPremiado || 1) + 1); n <= pf(); n++) { await on.gemasPrefeitura(n); casa.pfPremiado = n; }
+    casa.rec.gemas = await on.minhasGemas();
+    ui.gemasNuvem = true;
+    salvar();
+    atualizarHUD();
+  } catch (e) {
+    console.warn('Saldo de gemas no servidor indisponível', e);
+    ui.gemasNuvem = false;
+  }
+}
+async function gastarGemas(g, motivo) {
+  const casa = ui.minha || s;
+  if (casa.rec.gemas < g) { toast('Gemas insuficientes.', 'erro'); return false; }
+  if (!ui.gemasNuvem || !on.logado()) { casa.rec.gemas -= g; return true; }
+  if (ui.gastando) return false;
+  ui.gastando = true;
+  try {
+    casa.rec.gemas = await on.gastarGemas(g, motivo);
+    return true;
+  } catch (e) {
+    toast(/insuficientes/.test(e.message || '') ? 'Gemas insuficientes.' : 'Sem conexão com o servidor. Tente de novo.', 'erro');
+    atualizarGemas();
+    return false;
+  } finally { ui.gastando = false; }
+}
+async function acelerar(obj) {
   const g = custoAcelerar((obj.fim - s.clock) / 1000);
-  if (s.rec.gemas < g) return toast('Gemas insuficientes.', 'erro');
-  s.rec.gemas -= g;
+  if (g > 0 && !(await gastarGemas(g, 'acelerar obra'))) return;
   obj.fim = s.clock;
   checarObras();
   salvar();
@@ -333,7 +364,10 @@ function concluir(p) {
   const antes = p.nivel;
   p.estado = 'ok'; p.nivel = p.alvo; delete p.alvo; delete p.inicio; delete p.fim;
   if (p.t === 'prefeitura') {
-    s.rec.gemas += 20;
+    if (ui.gemasNuvem && on.logado()) {
+      const casa = s, nivel = p.nivel;
+      on.gemasPrefeitura(nivel).then(g => { casa.rec.gemas = g; casa.pfPremiado = Math.max(casa.pfPremiado || 1, nivel); }).catch(() => {});
+    } else s.rec.gemas += 20;
     toast(`🏛️ Prefeitura nível ${p.nivel}! +20 💎 e novos prédios liberados.`, 'bom');
   } else {
     toast(antes ? `${nomeP(p)} melhorado para o nível ${p.nivel}!` : `${nomeP(p)} pronto!`, 'bom');
@@ -1364,7 +1398,8 @@ async function checarPresentes() {
     if (!lista.length) return;
     let total = 0;
     for (const p of lista) total += p.gemas;
-    registrarCreditos(lista.map(p => ({ chave: 'p:' + p.id, rec: 'gemas', qtd: p.gemas })));
+    if (ui.gemasNuvem) (ui.minha || s).rec.gemas = await on.minhasGemas(); // o servidor já somou no saldo
+    else registrarCreditos(lista.map(p => ({ chave: 'p:' + p.id, rec: 'gemas', qtd: p.gemas })));
     salvar();
     atualizarHUD();
     sincronizar();
@@ -1587,6 +1622,7 @@ async function carregarDaConta(extra) {
   await depoisDeEntrar();
 }
 async function depoisDeEntrar() {
+  await atualizarGemas();
   await checarPresentes();
   checarNavios();
   on.enviadosHoje().then(n => { ui.enviadosHoje = n; }).catch(() => {});
@@ -1634,6 +1670,7 @@ async function iniciarOnline() {
   }
   setInterval(sincronizar, 30000);
   setInterval(() => { checarNavios(); checarPresentes(); }, 60000);
+  await atualizarGemas();
   checarNavios();
   await checarPresentes();
   setTimeout(() => oferecerInstalacao(), 2500);
@@ -1727,8 +1764,24 @@ document.addEventListener('click', e => {
       return;
     }
 
-    case 'anuncio': s.anuncios.n++; s.rec.gemas += 5; toast('+5 💎 (anúncio simulado)', 'bom'); break;
-    case 'construtor': { const c = 250 * (s.construtores - 1); if (s.rec.gemas >= c && s.construtores < 5) { s.rec.gemas -= c; s.construtores++; toast(`Novo construtor contratado! Agora são ${s.construtores}.`, 'bom'); } break; }
+    case 'anuncio':
+      if (ui.gemasNuvem && on.logado()) {
+        on.gemasAnuncio().then(g => { s.anuncios.n++; s.rec.gemas = g; toast('+5 💎 (anúncio simulado)', 'bom'); salvar(); renderSheet(); atualizarHUD(); })
+          .catch(e => toast(/limite/.test(e.message || '') ? 'Você já viu os 8 anúncios de hoje.' : 'Sem conexão com o servidor.', 'erro'));
+        return;
+      }
+      s.anuncios.n++; s.rec.gemas += 5; toast('+5 💎 (anúncio simulado)', 'bom'); break;
+    case 'construtor': {
+      const c = 250 * (s.construtores - 1);
+      if (s.construtores >= 5) break;
+      gastarGemas(c, 'construtor').then(ok => {
+        if (!ok) return;
+        s.construtores++;
+        toast(`Novo construtor contratado! Agora são ${s.construtores}.`, 'bom');
+        salvar(); renderSheet(); atualizarHUD();
+      });
+      return;
+    }
   }
   salvar();
   renderSheet();
@@ -1749,7 +1802,7 @@ window.addEventListener('appinstalled', () => { $('#instalar').hidden = true; })
 window.addEventListener('resize', () => { resize(); limitarCam(); });
 document.addEventListener('visibilitychange', () => {
   if (document.hidden) { salvar(); ui.ocultoEm = s.lastReal; sincronizar(); }
-  else { last = performance.now(); puxarNuvem().finally(() => { checarNavios(); checarPresentes(); }); }
+  else { last = performance.now(); puxarNuvem().finally(async () => { await atualizarGemas(); checarNavios(); checarPresentes(); }); }
 });
 
 // ---------- laço principal ----------

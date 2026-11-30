@@ -151,3 +151,15 @@ export async function resgatarPresentes() {
   if (error) throw error;
   return data || [];
 }
+
+// ---------- Gemas: o saldo fica no servidor ----------
+async function rpcNumero(nome, args) {
+  const { data, error } = await sb.rpc(nome, args);
+  if (error) throw error;
+  if (data === null || data === undefined || !Number.isFinite(Number(data))) throw new Error('resposta inválida de ' + nome);
+  return Number(data);
+}
+export const minhasGemas = () => rpcNumero('minhas_gemas');
+export const gastarGemas = (qtd, motivo) => rpcNumero('gastar_gemas', { p_qtd: qtd, p_motivo: motivo });
+export const gemasAnuncio = () => rpcNumero('gemas_anuncio');
+export const gemasPrefeitura = nivel => rpcNumero('gemas_prefeitura', { p_nivel: nivel });
