@@ -82,7 +82,6 @@ Dica: imagens do Gemini costumam ter 1–2 MB cada. Para o jogo carregar rápido
 - Ranking real online (ou contra cidades fictícias no modo offline).
 - Loja com preços "em breve" (compras ainda desligadas), anúncio simulado e contratação de construtores com gemas.
 - Funciona offline e salva o progresso no próprio aparelho; calcula a produção enquanto você está fora (até 8 h).
-- **Modo teste**: em *Cidade → Velocidade*, acelere o tempo em 10× ou 60×.
 
 ## Limitações conhecidas (é um protótipo)
 

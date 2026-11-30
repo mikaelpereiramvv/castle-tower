@@ -1065,8 +1065,6 @@ function sheetCidade() {
     ${st.fome ? '<p class="alerta-txt">⚠️ Sem peixe! Saúde e Felicidade estão caindo. Construa ou colete o cais de pesca.</p>' : ''}
     <h3>Indicadores</h3>${inds}
     <h3>Opções do protótipo</h3>
-    <div class="row"><span>Velocidade (teste)</span>
-      <div class="seg">${[1, 10, 60].map(v => `<button class="${s.speed === v ? 'on' : ''}" data-action="speed" data-v="${v}">${v}×</button>`).join('')}</div></div>
     ${INSTALADO() ? '' : '<button class="btn azul" data-action="como-instalar">📲 Colocar o jogo na tela inicial</button>'}
     ${ui.confirmar === 'reset' ? '<button class="btn vermelho" data-action="reset">Confirmar: apagar cidade e recomeçar</button>' : '<button class="btn link" data-action="pre-reset">Recomeçar do zero</button>'}`;
 }
@@ -1556,7 +1554,6 @@ document.addEventListener('click', e => {
     case 'demolir': if (p) return demolir(p); break;
     case 'explorar': return explorar(LOTES.find(l => l.id === b.dataset.id));
     case 'rank': ui.rankTab = b.dataset.k; if (on.logado()) return carregarRanking(ui.rankTab); break;
-    case 'speed': s.speed = Number(b.dataset.v); toast(s.speed > 1 ? `Modo teste: tempo ${s.speed}× mais rápido.` : 'Velocidade normal.'); break;
     case 'pre-reset': ui.confirmar = 'reset'; break;
     case 'reset': {
       const tinha = on.temConta;
@@ -1596,7 +1593,7 @@ let last = performance.now(), acc = 0, ultHUD = 0, ultSave = 0, ultSheet = 0;
 function frame(now) {
   const real = Math.min(250, now - last); last = now;
   if (ui.visita) { render(now); requestAnimationFrame(frame); return; }
-  const g = real * s.speed;
+  const g = real; // tempo sempre em velocidade normal (saves antigos com 10× ou 60× são ignorados)
   s.clock += g; acc += g;
   let passos = 0;
   while (acc >= 1000 && passos < 120) { sim(1); acc -= 1000; passos++; }
