@@ -163,6 +163,48 @@ h3 { margin: 18px 0 6px; font-size: 15px; }
 .oferta { background: #fff; border: 2px solid var(--borda); border-radius: 14px; padding: 10px; margin: 6px 0; display: flex; flex-direction: column; gap: 2px; }
 .oferta small { color: #5c6782; font-size: 12px; }
 
+/* online: visita, cadastro, ranking */
+#visita {
+  position: fixed; left: 10px; right: 10px; bottom: calc(14px + env(safe-area-inset-bottom)); max-width: 520px; margin: 0 auto;
+  background: var(--creme); border: 3px solid var(--azul); border-radius: 16px; padding: 10px;
+  display: grid; grid-template-columns: 1fr auto auto; gap: 8px; align-items: center;
+}
+#visita div { display: flex; flex-direction: column; font-size: 15px; }
+#visita small { color: #5c6782; }
+#visita .btn { width: auto; margin: 0; padding: 10px 12px; font-size: 14px; }
+#entrada, .modal {
+  position: fixed; inset: 0; background: rgba(28, 43, 74, .72); display: flex; align-items: center; justify-content: center;
+  padding: 20px; z-index: 8;
+}
+#entrada .caixa, .modal .caixa {
+  background: var(--creme); border: 4px solid var(--laranja); border-radius: 20px; padding: 20px; width: 100%; max-width: 380px;
+  display: flex; flex-direction: column; gap: 10px; text-align: center;
+}
+#entrada .farol { font-size: 44px; }
+.modal .brilho { font-size: 48px; animation: pulsa 1.2s ease-in-out infinite; }
+@keyframes pulsa { 50% { transform: scale(1.15); } }
+.premio-gemas { font-size: 30px; font-weight: 900; display: flex; align-items: center; justify-content: center; gap: 8px; }
+.premio-gemas .ico { width: 36px; height: 36px; }
+.app-ico { width: 72px; height: 72px; border-radius: 16px; margin: 0 auto; image-rendering: pixelated; box-shadow: 0 3px 0 rgba(0,0,0,.25); }
+.passos { text-align: left; margin: 0; padding-left: 22px; display: flex; flex-direction: column; gap: 8px; font-size: 15px; }
+.passos .sf { display: inline-block; border: 2px solid var(--azul); border-radius: 6px; padding: 0 5px; font-weight: 900; }
+.btn.embreve { background: #8a93a8; box-shadow: 0 3px 0 #5f6779; }
+.gema-g .ico { width: 40px; height: 40px; }
+@media (prefers-reduced-motion: reduce) { .modal .brilho { animation: none; } }
+#entrada h2 { margin: 0; }
+#entrada label { text-align: left; font-weight: 700; font-size: 14px; display: flex; flex-direction: column; gap: 4px; }
+#entrada input {
+  font: inherit; font-size: 16px; padding: 11px 12px; border-radius: 10px; border: 2px solid var(--borda); background: #fff;
+  -webkit-user-select: text; user-select: text; color: var(--azul);
+}
+#entrada input:focus { outline: 3px solid var(--laranja); border-color: var(--laranja); }
+.erro { color: #c0473f; font-weight: 600; min-height: 1em; }
+.conta { background: #e3f0e6; border-radius: 10px; padding: 8px 10px; font-size: 13px; margin: 4px 0 10px; }
+.rank li.clicavel { cursor: pointer; }
+.rank li.clicavel:active { background: #fde8c7; }
+.seg.wrap { flex-wrap: wrap; }
+.seg.wrap button { flex: 1 0 auto; }
+
 /* tela de carregamento */
 #loading {
   position: fixed; inset: 0; background: var(--azul); color: #fff; display: flex; flex-direction: column;

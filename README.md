@@ -13,6 +13,38 @@ Feito em HTML + JavaScript puro (canvas 2D), sem dependências e sem etapa de bu
 
 Ao publicar uma versão nova, aumente `VERSAO` em `sw.js` (ex.: `porto-v2`) para os jogadores receberem a atualização.
 
+## Modo online (Supabase)
+
+O jogo já vem ligado ao projeto Supabase em `js/online.js`. Para funcionar, faça uma vez no painel do Supabase:
+
+1. **SQL Editor → New query**: cole todo o conteúdo de `supabase/schema.sql` e clique em **Run**. Isso cria as tabelas de cidades, navios e presentes, com as regras de segurança.
+2. **Authentication → Sign In / Providers**: ative **Allow anonymous sign-ins** (o jogador entra só com o nome da cidade, sem e-mail).
+
+Com isso, os jogadores ganham:
+- Cidade salva na nuvem a cada 30 s.
+- Ranking real (Prosperidade, Riqueza, Segurança, Saúde).
+- Aba **Vizinhos** para visitar outras cidades.
+- **Navios**: enviar madeira, peixe ou moedas para outra cidade (precisa de um Cais de pesca; chega em 10 min; até 5 por dia).
+- **Fundadores**: as 5 primeiras cidades ganham 1.000 gemas automaticamente, com um aviso de prêmio ao entrar.
+
+### Painel do criador
+
+Use as consultas de `supabase/painel.sql` no **SQL Editor**:
+- Ver todos os jogadores e cidades, resumo de ativos e navios enviados.
+- Dar gemas a um jogador: `select public.dar_gemas('Nome da Cidade', 500, 'Obrigado por testar!');`
+- Dar gemas a todos: `select public.dar_gemas_todos(100, 'Presente de boas-vindas');`
+
+O presente aparece para o jogador com uma janela de aviso na próxima vez que ele abrir o jogo (ou em até 1 minuto, se estiver jogando). Os jogadores não conseguem chamar essas funções.
+
+Também dá para ver as contas em **Authentication → Users** e as cidades em **Table Editor → cidades**.
+
+## Instalar na tela inicial
+
+Nenhum navegador permite que um site se instale sozinho. O jogo faz o máximo possível:
+- **Android (Chrome)**: aparece uma janela com o botão **Instalar agora** (um toque).
+- **iPhone (Safari)**: aparece o passo a passo (Compartilhar → Adicionar à Tela de Início).
+- O botão também fica em **🏛️ Cidade → Colocar o jogo na tela inicial**.
+
 ## Colocar as artes do Gemini
 
 Salve as imagens na pasta `assets/` com estes nomes exatos (PNG). O jogo remove sozinho o fundo magenta e recorta as bordas.
@@ -36,16 +68,15 @@ Dica: imagens do Gemini costumam ter 1–2 MB cada. Para o jogo carregar rápido
 - Clínicas e postos da guarda cobrem casas num raio de 6 tiles.
 - Crises (epidemia, roubos, greve) e festival quando a cidade vai bem.
 - 3 terrenos para explorar (expansão de território).
-- Ranking contra cidades fictícias (Prosperidade, Riqueza, Segurança, Saúde).
-- Loja de demonstração (sem compras reais), anúncio simulado e contratação de construtores com gemas.
+- Ranking real online (ou contra cidades fictícias no modo offline).
+- Loja com preços "em breve" (compras ainda desligadas), anúncio simulado e contratação de construtores com gemas.
 - Funciona offline e salva o progresso no próprio aparelho; calcula a produção enquanto você está fora (até 8 h).
 - **Modo teste**: em *Cidade → Velocidade*, acelere o tempo em 10× ou 60×.
 
 ## Limitações conhecidas (é um protótipo)
 
-- O progresso fica salvo só no navegador do aparelho; limpar os dados do site apaga a cidade.
-- Timers e economia rodam no aparelho, então dá para trapacear mudando o relógio. Na versão online isso vai para o servidor (Nakama).
-- O ranking usa cidades fictícias.
+- A conta é sem e-mail: se o jogador apagar os dados do navegador, perde o acesso à cidade. Próximo passo: permitir vincular um e-mail.
+- Timers e economia ainda rodam no aparelho, então um jogador experiente pode trapacear (inclusive nas notas do ranking). Na versão de lançamento isso passa a ser validado no servidor.
 
 ## Estrutura
 
@@ -54,6 +85,10 @@ index.html            página e interface
 style.css             estilos
 js/data.js            balanceamento: prédios, custos, tempos, cidades do ranking
 js/game.js            simulação, desenho, toques e telas
+js/online.js          conta, nuvem, ranking, visitas, navios e presentes (Supabase)
+js/vendor/supabase.js biblioteca oficial do Supabase (v2.119.0)
+supabase/schema.sql   banco de dados: rode uma vez no SQL Editor
+supabase/painel.sql   consultas do criador: jogadores, navios, dar gemas
 sw.js                 cache offline
 manifest.webmanifest  dados do app instalável
 icons/                ícones do app

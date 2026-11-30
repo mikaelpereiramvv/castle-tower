@@ -42,8 +42,56 @@
     </div>
   </div>
 
+  <div id="visita" hidden>
+    <div><b id="visita-nome"></b><small id="visita-dono"></small></div>
+    <button class="btn azul" data-action="navio">⛵ Enviar navio</button>
+    <button class="btn" data-action="voltar">🏠 Voltar</button>
+  </div>
+
+  <div id="entrada" hidden>
+    <div class="caixa">
+      <div class="farol">🗼</div>
+      <h2>Funde sua cidade</h2>
+      <p class="sub">Dê um nome ao seu porto. Ele vai aparecer no ranking e outros jogadores poderão visitá-lo e mandar navios.</p>
+      <label>Nome da cidade<input id="in-cidade" maxlength="24" autocomplete="off" placeholder="Ex.: Porto da Neblina"></label>
+      <label>Seu apelido<input id="in-apelido" maxlength="20" autocomplete="off" placeholder="Ex.: Capitã Lia"></label>
+      <button class="btn" id="bt-entrar" data-action="entrar">Começar a jogar</button>
+      <small id="entrada-erro" class="erro"></small>
+      <button class="btn link" data-action="offline">Jogar offline, sem conta</button>
+    </div>
+  </div>
+
+  <div id="premio" class="modal" hidden>
+    <div class="caixa">
+      <div class="brilho">✨</div>
+      <h2 id="premio-titulo"></h2>
+      <p class="sub" id="premio-texto"></p>
+      <div class="premio-gemas" id="premio-gemas"></div>
+      <button class="btn verde" data-action="premio-ok">Receber</button>
+    </div>
+  </div>
+
+  <div id="instalar" class="modal" hidden>
+    <div class="caixa">
+      <img class="app-ico" src="icons/icon-192.png" alt="">
+      <h2>Coloque o jogo na tela inicial</h2>
+      <p class="sub">Assim ele abre em tela cheia, como um app, direto do ícone.</p>
+      <div id="instalar-android" hidden>
+        <button class="btn verde" data-action="instalar-agora">📲 Instalar agora</button>
+      </div>
+      <ol id="instalar-ios" class="passos" hidden>
+        <li>Toque no botão <b>Compartilhar</b> <span class="sf">⬆︎</span> na barra do navegador.</li>
+        <li>Role e toque em <b>Adicionar à Tela de Início</b>.</li>
+        <li>Toque em <b>Adicionar</b>. Pronto: o ícone 🗼 aparece na sua tela.</li>
+      </ol>
+      <p id="instalar-outro" class="sub" hidden>No menu do navegador (⋮), toque em <b>Instalar app</b> ou <b>Adicionar à tela inicial</b>.</p>
+      <button class="btn link" data-action="instalar-depois">Agora não</button>
+    </div>
+  </div>
+
   <div id="loading"><div>🗼</div><b>Porto do Farol</b><small>Carregando a vila…</small></div>
 
+  <script src="js/vendor/supabase.js"></script>
   <script type="module" src="js/game.js"></script>
 </body>
 </html>

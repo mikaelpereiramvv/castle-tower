@@ -3,6 +3,7 @@
 // Na versão real, timers e economia vão para o servidor.
 
 import { TW, TH, MAP, ILHA, AREA_INICIAL, LOTES, MENU, B, NPC, PACOTES } from './data.js';
+import * as on from './online.js';
 
 const SAVE_KEY = 'portoDoFarol.v1';
 const IND = [
@@ -33,6 +34,8 @@ let hits = [];          // áreas clicáveis desenhadas no canvas (bolhas, placa
 
 // ---------- utilidades ----------
 const $ = q => document.querySelector(q);
+// texto vindo de outros jogadores nunca entra como HTML
+const esc = v => String(v ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
 const fmt = n => {
   n = Math.floor(n);
@@ -134,18 +137,23 @@ function equilibrar() {
   s.ind.felicidade = clamp(0.25 * (s.ind.saude + s.ind.seguranca + s.ind.ambiente + s.ind.economia) + 5, 0, 100);
 }
 function salvar() {
+  if (ui.visita) return;
   try { s.lastReal = Date.now(); localStorage.setItem(SAVE_KEY, JSON.stringify(s, (k, v) => (k === '_r' ? undefined : v))); } catch (e) { /* cheio ou bloqueado */ }
+}
+// calcula o que a cidade produziu enquanto o jogador esteve fora (até 8 h)
+function progressoOffline() {
+  const fora = clamp(Date.now() - (s.lastReal || Date.now()), 0, 8 * 3600e3);
+  if (fora > 2000) {
+    for (let t = 0; t < fora; t += 5000) { const d = Math.min(5000, fora - t); s.clock += d; sim(d / 1000); }
+    if (fora > 60000) setTimeout(() => toast(`Bem-vindo de volta! Você ficou fora ${fmtTempo(fora / 1000)}. Toque nos prédios para coletar.`, 'bom'), 600);
+  }
 }
 function carregar() {
   try {
     const raw = localStorage.getItem(SAVE_KEY);
     if (raw) {
       s = JSON.parse(raw);
-      const fora = clamp(Date.now() - (s.lastReal || Date.now()), 0, 8 * 3600e3);
-      if (fora > 2000) {
-        for (let t = 0; t < fora; t += 5000) { const d = Math.min(5000, fora - t); s.clock += d; sim(d / 1000); }
-        if (fora > 60000) setTimeout(() => toast(`Bem-vindo de volta! Você ficou fora ${fmtTempo(fora / 1000)}. Toque nos prédios para coletar.`, 'bom'), 600);
-      }
+      progressoOffline();
       return;
     }
   } catch (e) { /* save corrompido */ }
@@ -694,7 +702,7 @@ function render(t) {
       ctx.fillStyle = '#3c9a5a'; rr(sx - 30, sy - 2, 60 * f, 3, 1.5); ctx.fill();
       ctx.fillStyle = '#fff'; ctx.font = 'bold 11px system-ui, sans-serif';
       ctx.fillText('⏳ ' + fmtTempo((p.fim - s.clock) / 1000), sx, sy - 8);
-    } else if (p.estoque >= Math.max(1, capDe(p) * 0.15)) {
+    } else if (!ui.visita && p.estoque >= Math.max(1, capDe(p) * 0.15)) {
       const k = p.t === 'prefeitura' ? 'moedas' : prodDe(p).k;
       const bob = Math.sin(t / 300 + p.id) * 2;
       const cheio = p.estoque >= capDe(p) - 0.5;
@@ -796,6 +804,11 @@ function limitarCam() {
 }
 
 function toque(x, y) {
+  if (ui.visita) {
+    const [tx, ty] = paraTile(x, y), p = ocupacao().get(tx + ',' + ty);
+    if (p) toast(`${def(p).emoji} ${nomeP(p, Math.max(1, p.nivel))}${p.nivel ? ' · nível ' + p.nivel : ' (em obra)'}`);
+    return;
+  }
   if (ui.placing) {
     const [tx, ty] = paraTile(x, y), n = B[ui.placing.t].size;
     ui.placing.x = tx - Math.floor((n - 1) / 2); ui.placing.y = ty - Math.floor((n - 1) / 2);
@@ -881,7 +894,7 @@ function abrirSheet(tipo, arg) {
 function fecharSheet() { ui.sheet = null; $('#sheet').hidden = true; }
 function renderSheet() {
   if (!ui.sheet) return;
-  const fn = { construir: sheetConstruir, predio: sheetPredio, lote: sheetLote, cidade: sheetCidade, ranking: sheetRanking, loja: sheetLoja }[ui.sheet];
+  const fn = { construir: sheetConstruir, predio: sheetPredio, lote: sheetLote, cidade: sheetCidade, ranking: sheetRanking, loja: sheetLoja, navio: sheetNavio }[ui.sheet];
   const html = fn(ui.sheetArg);
   if (html === null) return fecharSheet();
   $('#sheet-body').innerHTML = html;
@@ -978,7 +991,10 @@ function sheetCidade() {
       <div class="bar grande"><i style="width:${v}%;background:${corInd(v)}"></i><em style="left:${a}%"></em></div><small>${IND_AJUDA[k]}</small></div>`;
   }).join('');
   const penal = Math.max(0, (s.imposto - 0.10) * 150);
-  return `<h2>🏛️ ${s.nome}</h2>
+  const conta = on.logado()
+    ? `<p class="conta">☁️ Online como <b>${esc(s.apelido || 'Intendente')}</b> · salvo na nuvem a cada 30 s</p>`
+    : on.disponivel() ? '<button class="btn azul" data-action="ir-online">☁️ Entrar online (ranking real e vizinhos)</button>' : '<p class="dica">Modo offline.</p>';
+  return `<h2>🏛️ ${esc(s.nome)}</h2>${conta}
     <div class="stats">
       <div>${ico('pop')} População<b>${fmt(s.pop)} / ${fmt(st.popMax || 0)}</b></div>
       <div>👷 Empregos<b>${fmt(st.employed || 0)} / ${fmt(st.jobs || 0)}</b></div>
@@ -995,11 +1011,12 @@ function sheetCidade() {
     <h3>Opções do protótipo</h3>
     <div class="row"><span>Velocidade (teste)</span>
       <div class="seg">${[1, 10, 60].map(v => `<button class="${s.speed === v ? 'on' : ''}" data-action="speed" data-v="${v}">${v}×</button>`).join('')}</div></div>
-    ${ui.installEvt ? '<button class="btn azul" data-action="instalar">📲 Instalar o app</button>' : ''}
+    ${INSTALADO() ? '' : '<button class="btn azul" data-action="como-instalar">📲 Colocar o jogo na tela inicial</button>'}
     ${ui.confirmar === 'reset' ? '<button class="btn vermelho" data-action="reset">Confirmar: apagar cidade e recomeçar</button>' : '<button class="btn link" data-action="pre-reset">Recomeçar do zero</button>'}`;
 }
 
 function sheetRanking() {
+  if (on.logado()) return sheetRankingOnline();
   const cats = [['prosperidade', 'Prosperidade'], ['riqueza', 'Riqueza'], ['seguranca', 'Segurança'], ['saude', 'Saúde']];
   const lista = ranking(ui.rankTab);
   const exp = {
@@ -1012,7 +1029,256 @@ function sheetRanking() {
     <div class="seg tabs">${cats.map(([k, n]) => `<button class="${ui.rankTab === k ? 'on' : ''}" data-action="rank" data-k="${k}">${n}</button>`).join('')}</div>
     <p class="dica">${exp}</p>
     <ol class="rank">${lista.map((c, i) => `<li class="${c.eu ? 'eu' : ''}"><span class="pos">${i + 1}</span><span class="nm">${c.nome}<small>${ico('pop')} ${fmt(c.pop)}</small></span><b>${Math.round(c.m[ui.rankTab])}</b></li>`).join('')}</ol>
-    <p class="dica">Protótipo: as outras cidades são fictícias. Na versão online, o ranking vem do servidor.</p>`;
+    <p class="dica">Cidades fictícias: entre online (em 🏛️ Cidade) para competir com jogadores de verdade.</p>`;
+}
+
+// ---------- online: ranking real, vizinhos, visitas e navios ----------
+const EXP_RANK = {
+  prosperidade: 'Média geométrica dos indicadores × tamanho (log). Abandonar um indicador derruba sua nota.',
+  riqueza: 'Renda por habitante: eficiência, não tamanho.',
+  seguranca: 'Indicador de Segurança da cidade.',
+  saude: 'Indicador de Saúde da cidade.',
+  vizinhos: 'Cidades de outros jogadores, das mais ativas para as menos. Toque para visitar e mandar navios.',
+};
+async function carregarRanking(cat) {
+  ui.rankDados = ui.rankDados || {};
+  ui.rankDados[cat] = 'carregando';
+  renderSheet();
+  try {
+    if (on.logado()) await sincronizar();
+    ui.rankDados[cat] = cat === 'vizinhos' ? await on.vizinhos() : await on.ranking(cat);
+  } catch (e) {
+    console.warn(e);
+    ui.rankDados[cat] = 'erro';
+  }
+  renderSheet();
+}
+function sheetRankingOnline() {
+  const cats = [['prosperidade', 'Prosperidade'], ['riqueza', 'Riqueza'], ['seguranca', 'Segurança'], ['saude', 'Saúde'], ['vizinhos', 'Vizinhos']];
+  const dados = (ui.rankDados || {})[ui.rankTab];
+  let corpo;
+  if (!dados || dados === 'carregando') corpo = '<p class="dica">Carregando…</p>';
+  else if (dados === 'erro') corpo = '<p class="alerta-txt">Sem conexão com o servidor agora. Tente de novo em instantes.</p>';
+  else if (!dados.length || (ui.rankTab === 'vizinhos' && !dados.length)) corpo = '<p class="dica">Ainda não há outras cidades. Mande o link do jogo para seus amigos!</p>';
+  else corpo = `<ol class="rank">${dados.map((c, i) => {
+    const eu = c.id === (on.usuario && on.usuario.id);
+    const val = ui.rankTab === 'vizinhos' ? `${ico('pop')} ${fmt(Number(c.pop) || 0)}` : Math.round(Number(c[ui.rankTab]) || 0);
+    return `<li class="${eu ? 'eu' : 'clicavel'}" ${eu ? '' : `data-action="visitar" data-cid="${esc(c.id)}"`}>
+      <span class="pos">${ui.rankTab === 'vizinhos' ? '⛵' : i + 1}</span>
+      <span class="nm">${esc(c.nome)}<small>${esc(c.apelido)} · Prefeitura ${Number(c.nivel) || 1}${eu ? ' · você' : ''}</small></span><b>${val}</b></li>`;
+  }).join('')}</ol>`;
+  return `<h2>🏆 Ranking</h2>
+    <div class="seg tabs wrap">${cats.map(([k, n]) => `<button class="${ui.rankTab === k ? 'on' : ''}" data-action="rank" data-k="${k}">${n}</button>`).join('')}</div>
+    <p class="dica">${EXP_RANK[ui.rankTab]}</p>${corpo}
+    <p class="dica">Toque numa cidade para visitar. As notas são atualizadas a cada 30 s enquanto cada jogador joga.</p>`;
+}
+
+// estado de outro jogador: só aceita o que o jogo sabe desenhar
+function sanitizar(e) {
+  const num = (v, a, b, d = 0) => (Number.isFinite(Number(v)) ? clamp(Number(v), a, b) : d);
+  const predios = (Array.isArray(e && e.predios) ? e.predios : []).filter(p => p && B[p.t]).slice(0, 400).map((p, i) => ({
+    id: i + 1, t: p.t, x: num(p.x, 0, MAP - 1) | 0, y: num(p.y, 0, MAP - 1) | 0,
+    nivel: num(p.nivel, 0, 3) | 0, estado: p.estado === 'obra' ? 'obra' : 'ok', estoque: 0, alvo: num(p.alvo, 1, 3, 1) | 0,
+  }));
+  if (!predios.some(p => p.t === 'prefeitura')) predios.push({ id: 999, t: 'prefeitura', x: 13, y: 13, nivel: 1, estado: 'ok', estoque: 0 });
+  const lotes = {};
+  for (const l of LOTES) if (e && e.lotes && e.lotes[l.id] && e.lotes[l.id].estado === 'aberto') lotes[l.id] = { estado: 'aberto' };
+  return { ...novoJogo(), predios, lotes, pop: num(e && e.pop, 0, 1e6) };
+}
+async function visitar(id) {
+  if (!on.logado()) return;
+  toast('⛵ Navegando até a cidade…');
+  try {
+    const c = await on.cidade(id);
+    if (!c || !c.estado) return toast('Cidade não encontrada.', 'erro');
+    salvar();
+    pararPosicionar();
+    fecharSheet();
+    ui.minha = s;
+    s = sanitizar(c.estado);
+    ui.visita = { id: c.id, nome: c.nome, apelido: c.apelido };
+    for (const q of ['#nav', '#top', '#inds']) $(q).hidden = true;
+    $('#visita').hidden = false;
+    $('#visita-nome').textContent = c.nome;
+    $('#visita-dono').textContent = 'de ' + c.apelido;
+    centrar(15, 15);
+  } catch (e) {
+    console.warn(e);
+    toast('Não foi possível visitar agora.', 'erro');
+  }
+}
+function voltarParaCasa() {
+  if (!ui.visita) return;
+  s = ui.minha; ui.minha = null; ui.visita = null;
+  fecharSheet();
+  for (const q of ['#nav', '#top', '#inds']) $(q).hidden = false;
+  $('#visita').hidden = true;
+  sim(0.001);
+  centrar(15, 15);
+  atualizarHUD();
+}
+function sheetNavio() {
+  if (!ui.visita) return null;
+  const meu = ui.minha;
+  const temCais = meu.predios.some(p => p.t === 'cais' && p.estado === 'ok');
+  const n = ui.navio || (ui.navio = { rec: 'madeira', qtd: 50 });
+  const tem = Math.floor(meu.rec[n.rec] || 0);
+  const restam = typeof ui.enviadosHoje === 'number' ? 5 - ui.enviadosHoje : null;
+  const mot = !temCais ? 'Construa um Cais de pesca na sua cidade' : tem < n.qtd ? 'Você não tem o suficiente' : restam !== null && restam <= 0 ? 'Limite de 5 navios por dia' : null;
+  return `<h2>⛵ Enviar navio</h2>
+    <p class="sub">Para <b>${esc(ui.visita.nome)}</b>. O navio chega em 10 minutos.${restam !== null ? ` Você ainda pode enviar ${Math.max(0, restam)} hoje.` : ''}</p>
+    <div class="seg tabs">${['madeira', 'peixe', 'moedas'].map(r => `<button class="${n.rec === r ? 'on' : ''}" data-action="navio-rec" data-r="${r}">${ico(r)} ${r[0].toUpperCase() + r.slice(1)}</button>`).join('')}</div>
+    <div class="seg tabs">${[10, 50, 100, 200].map(q => `<button class="${n.qtd === q ? 'on' : ''}" data-action="navio-qtd" data-q="${q}">${q}</button>`).join('')}</div>
+    <p class="dica">Você tem ${ico(n.rec)} ${fmt(tem)}.</p>
+    <button class="btn azul" data-action="zarpar" ${mot ? 'disabled' : ''}>${mot || `Zarpar com ${n.qtd} ${n.rec}`}</button>`;
+}
+async function zarpar() {
+  const n = ui.navio, meu = ui.minha;
+  if (!ui.visita || !meu || (meu.rec[n.rec] || 0) < n.qtd) return;
+  try {
+    await on.enviar(ui.visita.id, n.rec, n.qtd);
+    meu.rec[n.rec] -= n.qtd;
+    ui.enviadosHoje = (ui.enviadosHoje || 0) + 1;
+    try { localStorage.setItem(SAVE_KEY, JSON.stringify(meu, (k, v) => (k === '_r' ? undefined : v))); } catch (e) { /* ignora */ }
+    toast(`⛵ Navio partiu para ${ui.visita.nome} com ${n.qtd} ${n.rec}! Chega em 10 min.`, 'bom');
+    fecharSheet();
+  } catch (e) {
+    toast(/limite/.test(e.message || '') ? 'Limite de 5 navios por dia atingido.' : 'O navio não conseguiu zarpar. Tente de novo.', 'erro');
+  }
+}
+async function checarPresentes() {
+  if (!on.logado()) return;
+  try {
+    const lista = await on.resgatarPresentes();
+    if (!lista.length) return;
+    const alvo = ui.minha || s;
+    let total = 0;
+    for (const p of lista) { alvo.rec.gemas = (alvo.rec.gemas || 0) + p.gemas; total += p.gemas; }
+    salvar();
+    sincronizar();
+    const fundador = lista.find(p => p.tipo === 'fundador');
+    mostrarPremio(
+      fundador ? '🏆 Você foi premiado!' : '🎁 Você recebeu um presente!',
+      fundador ? 'Sua cidade é uma das 5 primeiras do Porto do Farol. Como fundador, você ganhou:' : lista.map(p => p.motivo).filter(Boolean).slice(0, 2).join(' · ') || 'Presente do criador do jogo.',
+      total,
+    );
+  } catch (e) { console.warn(e); }
+}
+function mostrarPremio(titulo, texto, gemas) {
+  $('#premio-titulo').textContent = titulo;
+  $('#premio-texto').textContent = texto;
+  $('#premio-gemas').innerHTML = `${ico('gemas')} ${fmt(gemas)} gemas`;
+  $('#premio').hidden = false;
+}
+
+// ---------- instalar na tela inicial ----------
+const INSTALADO = () => (window.matchMedia && matchMedia('(display-mode: standalone)').matches) || navigator.standalone === true;
+const IOS = () => /iphone|ipad|ipod/i.test(navigator.userAgent) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
+function oferecerInstalacao(forcar = false) {
+  if (INSTALADO()) return;
+  if (!forcar) {
+    try { if (Date.now() - Number(localStorage.getItem('portoDoFarol.instalarDispensado') || 0) < 3 * 86400e3) return; } catch (e) { /* ignora */ }
+    if (!$('#entrada').hidden || !$('#premio').hidden) return; // não empilha janelas
+  }
+  $('#instalar-outro').hidden = true;
+  if (ui.installEvt) {
+    $('#instalar-android').hidden = false; $('#instalar-ios').hidden = true;
+  } else if (IOS()) {
+    $('#instalar-android').hidden = true; $('#instalar-ios').hidden = false;
+  } else if (forcar) {
+    $('#instalar-android').hidden = true; $('#instalar-ios').hidden = true;
+    $('#instalar-outro').hidden = false;
+  } else return;
+  $('#instalar').hidden = false;
+}
+
+async function checarNavios() {
+  if (!on.logado()) return;
+  try {
+    const chegaram = await on.receber();
+    const alvo = ui.minha || s;
+    for (const e of chegaram) {
+      alvo.rec[e.recurso] = (alvo.rec[e.recurso] || 0) + e.qtd;
+      toast(`⛵ Navio de ${e.nomeDe} chegou: +${e.qtd} ${EMOJI[e.recurso]}!`, 'bom');
+    }
+    if (chegaram.length) salvar();
+  } catch (e) { console.warn(e); }
+}
+function linhaNuvem() {
+  const estado = JSON.parse(JSON.stringify({ ...s, lastReal: Date.now() }, (k, v) => (k === '_r' ? undefined : v)));
+  const m = metricas(IND.map(([k]) => s.ind[k]), s.pop, st.rendaMin || 0);
+  return {
+    nome: (s.nome || 'Porto do Farol').slice(0, 24), apelido: (s.apelido || 'Intendente').slice(0, 20), estado,
+    pop: Math.floor(s.pop), nivel: pf(),
+    prosperidade: m.prosperidade, riqueza: m.riqueza, seguranca: m.seguranca, saude: m.saude,
+  };
+}
+let sincronizando = false;
+async function sincronizar() {
+  if (!on.logado() || ui.visita || sincronizando) return;
+  sincronizando = true;
+  try { salvar(); await on.salvar(linhaNuvem()); ui.nuvemOk = Date.now(); }
+  catch (e) { console.warn('Falha ao salvar na nuvem', e); }
+  finally { sincronizando = false; }
+}
+function mostrarEntrada() {
+  $('#in-cidade').value = s.nome && s.nome !== 'Porto do Farol' ? s.nome : '';
+  $('#in-apelido').value = s.apelido || '';
+  $('#entrada-erro').textContent = '';
+  $('#entrada').hidden = false;
+}
+async function entrarOnline() {
+  const nome = $('#in-cidade').value.trim().replace(/\s+/g, ' ');
+  const apelido = $('#in-apelido').value.trim().replace(/\s+/g, ' ');
+  if (nome.length < 3 || nome.length > 24) return ($('#entrada-erro').textContent = 'O nome da cidade precisa ter de 3 a 24 letras.');
+  if (apelido.length < 2 || apelido.length > 20) return ($('#entrada-erro').textContent = 'Seu apelido precisa ter de 2 a 20 letras.');
+  const bt = $('#bt-entrar');
+  bt.disabled = true; bt.textContent = 'Fundando a cidade…';
+  try {
+    if (!on.disponivel()) throw new Error('sem conexão');
+    if (!on.logado()) await on.entrar(nome, apelido);
+    s.nome = nome; s.apelido = apelido; delete s.offline;
+    await on.salvar(linhaNuvem());
+    salvar();
+    $('#entrada').hidden = true;
+    toast(`🏛️ ${nome} foi fundada! Agora você aparece no ranking.`, 'bom');
+    await checarPresentes();
+    checarNavios();
+    on.enviadosHoje().then(n => { ui.enviadosHoje = n; }).catch(() => {});
+    setTimeout(() => oferecerInstalacao(), 1500);
+  } catch (e) {
+    console.warn(e);
+    const msg = String(e && e.message || '');
+    $('#entrada-erro').textContent = /anonymous/i.test(msg)
+      ? 'O login sem e-mail está desligado no Supabase (Authentication → Sign In / Providers → Allow anonymous sign-ins).'
+      : 'Não foi possível conectar agora. Verifique a internet ou jogue offline e entre depois.';
+  } finally {
+    bt.disabled = false; bt.textContent = 'Começar a jogar';
+  }
+}
+async function iniciarOnline() {
+  if (!(await on.iniciar())) return;
+  if (on.logado()) {
+    try {
+      const c = await on.minhaCidade();
+      if (c && c.estado && (c.estado.lastReal || 0) > (s.lastReal || 0) + 10000) {
+        s = c.estado;
+        progressoOffline();
+        sim(0.001);
+        toast('☁️ Cidade carregada da nuvem.', 'bom');
+      }
+      if (c) { s.nome = c.nome; s.apelido = c.apelido; }
+      await sincronizar();
+    } catch (e) { console.warn(e); }
+  } else if (!s.offline) {
+    mostrarEntrada();
+  }
+  setInterval(sincronizar, 30000);
+  setInterval(() => { checarNavios(); checarPresentes(); }, 60000);
+  checarNavios();
+  await checarPresentes();
+  setTimeout(() => oferecerInstalacao(), 2500);
+  try { if (on.logado()) ui.enviadosHoje = await on.enviadosHoje(); } catch (e) { /* ignora */ }
 }
 
 function sheetLoja() {
@@ -1020,9 +1286,9 @@ function sheetLoja() {
   if (s.anuncios.dia !== hoje) s.anuncios = { dia: hoje, n: 0 };
   const custoC = 250 * (s.construtores - 1);
   return `<h2>💎 Loja</h2>
-    <p class="aviso">Protótipo: nenhuma compra real é feita aqui.</p>
-    <div class="oferta"><b>Pacote do Intendente</b><small>500 💎 + skin exclusiva da Prefeitura · uma vez só</small><button class="btn" disabled>R$ 9,90</button></div>
-    <div class="grid">${PACOTES.map(p => `<div class="card"><div class="thumb">💎</div><b>${p.gemas} gemas</b><small>${p.nome}${p.bonus ? ' · ' + p.bonus : ''}</small><button class="btn" disabled>${p.preco}</button></div>`).join('')}</div>
+    <p class="aviso">🚧 A loja ainda não abriu: as compras serão liberadas em breve. Por enquanto, ganhe gemas com anúncios e presentes.</p>
+    <div class="oferta"><b>Pacote do Intendente</b><small>500 💎 + skin exclusiva da Prefeitura · uma vez só</small><button class="btn embreve" data-action="em-breve">R$ 9,90 · em breve</button></div>
+    <div class="grid">${PACOTES.map(p => `<div class="card"><div class="thumb">${ico('gemas') ? `<span class="gema-g">${ico('gemas')}</span>` : '💎'}</div><b>${p.gemas} gemas</b><small>${p.nome}${p.bonus ? ' · ' + p.bonus : ''}</small><button class="btn embreve" data-action="em-breve">${p.preco} · em breve</button></div>`).join('')}</div>
     <h3>Grátis</h3>
     <div class="oferta"><b>Assistir anúncio</b><small>+5 💎 · ${8 - s.anuncios.n} restantes hoje (simulado)</small>
       <button class="btn verde" data-action="anuncio" ${s.anuncios.n >= 8 ? 'disabled' : ''}>Assistir</button></div>
@@ -1043,7 +1309,25 @@ document.addEventListener('click', e => {
   switch (a) {
     case 'construir': return abrirSheet('construir');
     case 'cidade': return abrirSheet('cidade');
-    case 'ranking': return abrirSheet('ranking');
+    case 'ranking': abrirSheet('ranking'); if (on.logado()) carregarRanking(ui.rankTab); return;
+    case 'entrar': return entrarOnline();
+    case 'offline': s.offline = true; salvar(); $('#entrada').hidden = true; toast('Jogando offline. Você pode entrar online depois em 🏛️ Cidade.'); setTimeout(() => oferecerInstalacao(), 1200); return;
+    case 'premio-ok': $('#premio').hidden = true; setTimeout(() => oferecerInstalacao(), 800); return;
+    case 'instalar-agora':
+      if (ui.installEvt) { ui.installEvt.prompt(); ui.installEvt.userChoice.then(r => { if (r.outcome === 'accepted') toast('📲 Instalado! O ícone está na sua tela inicial.', 'bom'); }).catch(() => {}); ui.installEvt = null; }
+      $('#instalar').hidden = true; return;
+    case 'instalar-depois':
+      try { localStorage.setItem('portoDoFarol.instalarDispensado', String(Date.now())); } catch (e) { /* ignora */ }
+      $('#instalar').hidden = true; return;
+    case 'como-instalar': fecharSheet(); return oferecerInstalacao(true);
+    case 'em-breve': toast('🚧 As compras ainda não estão disponíveis. Em breve!'); return;
+    case 'ir-online': fecharSheet(); return mostrarEntrada();
+    case 'visitar': return visitar(b.dataset.cid);
+    case 'voltar': return voltarParaCasa();
+    case 'navio': return abrirSheet('navio');
+    case 'navio-rec': ui.navio.rec = b.dataset.r; break;
+    case 'navio-qtd': ui.navio.qtd = Number(b.dataset.q); break;
+    case 'zarpar': return zarpar();
     case 'loja': return abrirSheet('loja');
     case 'close': return fecharSheet();
     case 'build': return comecarPosicionar(b.dataset.t);
@@ -1058,11 +1342,11 @@ document.addEventListener('click', e => {
     case 'pre-demolir': ui.confirmar = id; break;
     case 'demolir': if (p) return demolir(p); break;
     case 'explorar': return explorar(LOTES.find(l => l.id === b.dataset.id));
-    case 'rank': ui.rankTab = b.dataset.k; break;
+    case 'rank': ui.rankTab = b.dataset.k; if (on.logado()) return carregarRanking(ui.rankTab); break;
     case 'speed': s.speed = Number(b.dataset.v); toast(s.speed > 1 ? `Modo teste: tempo ${s.speed}× mais rápido.` : 'Velocidade normal.'); break;
     case 'pre-reset': ui.confirmar = 'reset'; break;
-    case 'reset': try { localStorage.removeItem(SAVE_KEY); } catch (e) { /* ignora */ } s = novoJogo(); equilibrar(); centrar(15, 15); fecharSheet(); toast('Nova cidade fundada!', 'bom'); return;
-    case 'instalar': ui.installEvt.prompt(); ui.installEvt = null; break;
+    case 'reset': try { localStorage.removeItem(SAVE_KEY); } catch (e) { /* ignora */ } on.sair().catch(() => {}); s = novoJogo(); equilibrar(); centrar(15, 15); fecharSheet(); toast('Nova cidade fundada!', 'bom'); if (on.disponivel()) setTimeout(mostrarEntrada, 300); return;
+
     case 'anuncio': s.anuncios.n++; s.rec.gemas += 5; toast('+5 💎 (anúncio simulado)', 'bom'); break;
     case 'construtor': { const c = 250 * (s.construtores - 1); if (s.rec.gemas >= c && s.construtores < 5) { s.rec.gemas -= c; s.construtores++; toast(`Novo construtor contratado! Agora são ${s.construtores}.`, 'bom'); } break; }
   }
@@ -1080,14 +1364,18 @@ document.addEventListener('input', e => {
 document.addEventListener('change', e => { if (e.target.id === 'imp') salvar(); });
 $('#sheet').addEventListener('pointerdown', () => { ui.pressionando = true; });
 window.addEventListener('pointerup', () => { setTimeout(() => { ui.pressionando = false; }, 50); });
-window.addEventListener('beforeinstallprompt', e => { e.preventDefault(); ui.installEvt = e; });
+window.addEventListener('beforeinstallprompt', e => { e.preventDefault(); ui.installEvt = e; setTimeout(() => oferecerInstalacao(), 2000); });
+window.addEventListener('appinstalled', () => { $('#instalar').hidden = true; });
 window.addEventListener('resize', () => { resize(); limitarCam(); });
-document.addEventListener('visibilitychange', () => { if (document.hidden) salvar(); else { last = performance.now(); } });
+document.addEventListener('visibilitychange', () => {
+  if (document.hidden) { salvar(); sincronizar(); } else { last = performance.now(); checarNavios(); checarPresentes(); }
+});
 
 // ---------- laço principal ----------
 let last = performance.now(), acc = 0, ultHUD = 0, ultSave = 0, ultSheet = 0;
 function frame(now) {
   const real = Math.min(250, now - last); last = now;
+  if (ui.visita) { render(now); requestAnimationFrame(frame); return; }
   const g = real * s.speed;
   s.clock += g; acc += g;
   let passos = 0;
@@ -1110,6 +1398,7 @@ async function iniciar() {
   atualizarHUD();
   $('#loading').remove();
   requestAnimationFrame(t => { last = t; frame(t); });
+  iniciarOnline();
   try { if ('serviceWorker' in navigator && location.protocol.startsWith('http')) navigator.serviceWorker.register('./sw.js').catch(() => {}); } catch (e) { /* sem SW */ }
 }
 iniciar();
