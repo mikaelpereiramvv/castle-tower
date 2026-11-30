@@ -1,0 +1,1115 @@
+// Porto do Farol — protótipo PWA (canvas 2D, sem dependências)
+// Observação: no protótipo a simulação roda no navegador (localStorage).
+// Na versão real, timers e economia vão para o servidor.
+
+import { TW, TH, MAP, ILHA, AREA_INICIAL, LOTES, MENU, B, NPC, PACOTES } from './data.js';
+
+const SAVE_KEY = 'portoDoFarol.v1';
+const IND = [
+  ['economia', 'Economia', '📈'],
+  ['saude', 'Saúde', '❤️'],
+  ['seguranca', 'Segurança', '🛡️'],
+  ['felicidade', 'Felicidade', '😊'],
+  ['ambiente', 'Ambiente', '🌲'],
+];
+const IND_AJUDA = {
+  economia: 'Sobe com empregos ocupados e renda. Construa feiras e tavernas e mantenha todos trabalhando.',
+  saude: 'Clínicas cobrem casas num raio de 6. Cai com poluição e falta de peixe. Abaixo de 40: risco de epidemia.',
+  seguranca: 'Postos da guarda cobrem casas num raio de 6. Lampiões ajudam; desemprego e tavernas atrapalham. Abaixo de 35: roubos.',
+  felicidade: 'Média dos outros indicadores, mais feiras, tavernas e decoração. Imposto acima de 10% derruba. Abaixo de 25: greve.',
+  ambiente: 'Serrarias e cais poluem; pinheiros limpam o ar.',
+};
+const EMOJI = { moedas: '🪙', gemas: '💎', madeira: '🪵', peixe: '🐟', pop: '👥', relogio: '⏳', saude: '❤️', seguranca: '🛡️', felicidade: '😊' };
+const ICON_ASSET = {
+  moedas: 'icone_moeda', gemas: 'icone_gema', madeira: 'icone_madeira', peixe: 'icone_peixe', pop: 'icone_populacao',
+  relogio: 'icone_relogio', saude: 'icone_saude', seguranca: 'icone_seguranca', felicidade: 'icone_felicidade',
+};
+
+let s;          // estado salvo
+let st = {};    // estatísticas derivadas (não salvas)
+const ui = { placing: null, sheet: null, sheetArg: null, rankTab: 'prosperidade', installEvt: null, confirmar: null };
+const floats = [];      // textos flutuantes (+12 🪙)
+let hits = [];          // áreas clicáveis desenhadas no canvas (bolhas, placas)
+
+// ---------- utilidades ----------
+const $ = q => document.querySelector(q);
+const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
+const fmt = n => {
+  n = Math.floor(n);
+  if (n >= 100000) return Math.round(n / 1000) + 'k';
+  if (n >= 10000) return (n / 1000).toFixed(1).replace('.', ',') + 'k';
+  return n.toLocaleString('pt-BR');
+};
+function fmtTempo(seg) {
+  seg = Math.max(0, Math.ceil(seg));
+  const d = Math.floor(seg / 86400), h = Math.floor(seg % 86400 / 3600), m = Math.floor(seg % 3600 / 60), x = seg % 60;
+  if (d) return `${d}d ${h}h`;
+  if (h) return m ? `${h}h ${m}min` : `${h}h`;
+  if (m) return x ? `${m}min ${x}s` : `${m}min`;
+  return `${x}s`;
+}
+const def = p => B[p.t];
+const iso = (x, y) => [(x - y) * TW / 2, (x + y) * TH / 2];
+
+// ---------- assets (imagens do Gemini, opcionais) ----------
+const A = {};      // nome -> canvas processado
+const AICO = {};   // recurso -> dataURL para a interface
+const TAM = {};    // nome do asset -> tamanho do footprint
+for (const t in B) {
+  const d = B[t];
+  for (const n of (d.imgs || [d.img])) if (n) TAM[n] = d.size;
+}
+TAM.obra = 2;
+// ajuste fino de cada arte: largura relativa ao terreno e quanto ela "afunda" no chão
+const ESC = { lampiao: 0.75, arvore: 0.8, farol: 1.15 };
+const DESCE = { cais_pesca: 0.1, lampiao: 0.02 };
+const ASSETS = ['tile_neve', 'tile_agua', 'tile_cais', 'tile_pedra', 'obra', ...Object.keys(TAM), ...Object.values(ICON_ASSET)];
+
+function processar(im, nome) {
+  const c = document.createElement('canvas');
+  c.width = im.naturalWidth; c.height = im.naturalHeight;
+  const x = c.getContext('2d', { willReadFrequently: true });
+  x.drawImage(im, 0, 0);
+  const d = x.getImageData(0, 0, c.width, c.height), p = d.data;
+  let minX = c.width, minY = c.height, maxX = -1, maxY = -1;
+  for (let i = 0; i < p.length; i += 4) {
+    const r = p[i], g = p[i + 1], b = p[i + 2];
+    // remove o fundo magenta (#FF00FF) e as bordas rosadas
+    if (r > 120 && b > 120 && g < 0.55 * Math.min(r, b)) p[i + 3] = 0;
+    if (p[i + 3] > 24) {
+      const k = i / 4, px = k % c.width, py = (k / c.width) | 0;
+      if (px < minX) minX = px; if (px > maxX) maxX = px;
+      if (py < minY) minY = py; if (py > maxY) maxY = py;
+    }
+  }
+  if (maxX < 0) return null;
+  x.putImageData(d, 0, 0);
+  const w = maxX - minX + 1;
+  // tiles: usa só a face de cima do losango (sem a espessura do bloco), para o chão não ter emendas
+  const h = nome.startsWith('tile') ? Math.min(maxY - minY + 1, Math.round(w / 2)) : maxY - minY + 1;
+  const alvo = nome.startsWith('icone') ? 64 : nome.startsWith('tile') ? TW * 2 : (TAM[nome] || 2) * TW * 3;
+  const esc = Math.min(1, alvo / w);
+  const o = document.createElement('canvas');
+  o.width = Math.max(1, Math.round(w * esc)); o.height = Math.max(1, Math.round(h * esc));
+  const ox = o.getContext('2d');
+  ox.imageSmoothingEnabled = true; ox.imageSmoothingQuality = 'high';
+  ox.drawImage(c, minX, minY, w, h, 0, 0, o.width, o.height);
+  return o;
+}
+function carregarAssets() {
+  return Promise.all(ASSETS.map(n => new Promise(res => {
+    const im = new Image();
+    im.onload = () => { try { const c = processar(im, n); if (c) A[n] = c; } catch (e) { /* ignora */ } res(); };
+    im.onerror = () => res();
+    im.src = 'assets/' + n + '.png';
+  }))).then(() => {
+    for (const k in ICON_ASSET) if (A[ICON_ASSET[k]]) AICO[k] = A[ICON_ASSET[k]].toDataURL();
+  });
+}
+const URLS = {};
+const urlDe = n => (URLS[n] ||= A[n].toDataURL());
+const ico = k => AICO[k] ? `<img class="ico" src="${AICO[k]}" alt="">` : (EMOJI[k] || '');
+
+// ---------- estado ----------
+function novoJogo() {
+  const n = {
+    v: 1, clock: 0, lastReal: Date.now(), speed: 1, nome: 'Porto do Farol',
+    rec: { moedas: 600, gemas: 60, madeira: 60, peixe: 40 },
+    pop: 8, imposto: 0.10,
+    ind: { economia: 45, saude: 60, seguranca: 60, felicidade: 60, ambiente: 70 },
+    construtores: 2, nextId: 1, predios: [], lotes: {},
+    proxCrise: 120000, greveAte: 0, anuncios: { dia: '', n: 0 },
+  };
+  const add = (t, x, y) => n.predios.push({ id: n.nextId++, t, x, y, nivel: 1, estado: 'ok', estoque: 0 });
+  add('prefeitura', 13, 13);
+  add('casebre', 10, 11);
+  add('serraria', 16, 10);
+  [[9, 9], [12, 9], [18, 12], [10, 17], [17, 17], [14, 18]].forEach(([x, y]) => add('arvore', x, y));
+  return n;
+}
+// indicadores iniciais = valores de equilíbrio (evita setas de queda logo no início)
+function equilibrar() {
+  sim(0.01);
+  if (st.alvo) for (const k in st.alvo) s.ind[k] = st.alvo[k];
+  s.ind.felicidade = clamp(0.25 * (s.ind.saude + s.ind.seguranca + s.ind.ambiente + s.ind.economia) + 5, 0, 100);
+}
+function salvar() {
+  try { s.lastReal = Date.now(); localStorage.setItem(SAVE_KEY, JSON.stringify(s, (k, v) => (k === '_r' ? undefined : v))); } catch (e) { /* cheio ou bloqueado */ }
+}
+function carregar() {
+  try {
+    const raw = localStorage.getItem(SAVE_KEY);
+    if (raw) {
+      s = JSON.parse(raw);
+      const fora = clamp(Date.now() - (s.lastReal || Date.now()), 0, 8 * 3600e3);
+      if (fora > 2000) {
+        for (let t = 0; t < fora; t += 5000) { const d = Math.min(5000, fora - t); s.clock += d; sim(d / 1000); }
+        if (fora > 60000) setTimeout(() => toast(`Bem-vindo de volta! Você ficou fora ${fmtTempo(fora / 1000)}. Toque nos prédios para coletar.`, 'bom'), 600);
+      }
+      return;
+    }
+  } catch (e) { /* save corrompido */ }
+  s = novoJogo();
+  equilibrar();
+  setTimeout(() => toast('Bem-vindo, intendente! Toque em 🔨 Construir para erguer casas e um cais de pesca.', 'bom'), 800);
+}
+
+// ---------- mapa ----------
+function terra(x, y) {
+  if (x < ILHA.min || y < ILHA.min || x > ILHA.max || y > ILHA.max) return false;
+  if ((x === ILHA.min || x === ILHA.max) && (y === ILHA.min || y === ILHA.max)) return false;
+  return true;
+}
+const loteDe = (x, y) => LOTES.find(l => x >= l.x0 && x <= l.x1 && y >= l.y0 && y <= l.y1);
+function liberado(x, y) {
+  if (!terra(x, y)) return false;
+  const a = AREA_INICIAL;
+  if (x >= a.x0 && x <= a.x1 && y >= a.y0 && y <= a.y1) return true;
+  const l = loteDe(x, y);
+  return !!(l && s.lotes[l.id] && s.lotes[l.id].estado === 'aberto');
+}
+function ocupacao() {
+  const g = new Map();
+  for (const p of s.predios) {
+    const n = def(p).size;
+    for (let i = 0; i < n; i++) for (let j = 0; j < n; j++) g.set((p.x + i) + ',' + (p.y + j), p);
+  }
+  return g;
+}
+function motivoInvalido(t, x, y, occ = ocupacao()) {
+  const n = B[t].size;
+  for (let i = 0; i < n; i++) for (let j = 0; j < n; j++) {
+    const a = x + i, b = y + j;
+    if (!terra(a, b)) return 'Fora da ilha';
+    if (!liberado(a, b)) return 'Terreno bloqueado: explore-o primeiro';
+    if (occ.get(a + ',' + b)) return 'Espaço ocupado';
+  }
+  if (B[t].agua) {
+    let agua = false;
+    for (let i = -1; i <= n && !agua; i++) for (let j = -1; j <= n; j++) {
+      const borda = i === -1 || i === n || j === -1 || j === n;
+      if (borda && !terra(x + i, y + j)) { agua = true; break; }
+    }
+    if (!agua) return 'Precisa encostar no mar';
+  }
+  return null;
+}
+
+// ---------- regras ----------
+const pref = () => s.predios.find(p => p.t === 'prefeitura');
+const pf = () => Math.max(1, pref().nivel);
+const contar = t => s.predios.filter(p => p.t === t).length;
+const maxDe = t => B[t].max ? B[t].max[pf() - 1] : 99;
+const nivelMax = p => (def(p).deco ? 1 : 3);
+const ocupados = () => s.predios.filter(p => p.estado === 'obra').length + Object.values(s.lotes).filter(l => l.estado === 'obra').length;
+function nomeP(p, nivel = p.nivel) {
+  const d = def(p);
+  return Array.isArray(d.nome) ? d.nome[clamp(nivel, 1, d.nome.length) - 1] : d.nome;
+}
+function custoNivel(t, n) {
+  const d = B[t];
+  if (t === 'prefeitura') return d.niveis[n - 1].custo;
+  const f = Math.pow(1.8, n - 1), c = {};
+  for (const k in d.custo) c[k] = Math.round(d.custo[k] * f);
+  return c;
+}
+const tempoNivel = (t, n) => t === 'prefeitura' ? B[t].niveis[n - 1].tempo : Math.round(B[t].tempo * Math.pow(2.2, n - 1));
+const ef = n => Math.pow(1.4, Math.max(1, n) - 1);
+const popDe = p => (def(p).pop ? def(p).pop[clamp(p.nivel, 1, 3) - 1] : 0);
+const jobsDe = p => (def(p).jobs ? Math.round(def(p).jobs * (p.t === 'prefeitura' ? p.nivel : Math.pow(1.25, p.nivel - 1))) : 0);
+function prodDe(p) {
+  const d = def(p);
+  if (!d.prod) return null;
+  const k = Object.keys(d.prod)[0];
+  return { k, v: d.prod[k] * ef(p.nivel) };
+}
+function capDe(p) {
+  if (p.t === 'prefeitura') return Math.max(150, (st.impMin || 0) * 30);
+  const pr = prodDe(p);
+  return pr ? Math.round(pr.v * 30) : 0;
+}
+const pode = c => Object.entries(c).every(([k, v]) => (s.rec[k] || 0) >= v);
+const pagar = c => { for (const k in c) s.rec[k] -= c[k]; };
+const custoTxt = c => Object.entries(c).map(([k, v]) => `<span class="${(s.rec[k] || 0) >= v ? '' : 'falta'}">${ico(k)} ${fmt(v)}</span>`).join(' ') || 'grátis';
+function custoAcelerar(restSeg) {
+  const min = restSeg / 60;
+  if (min <= 5) return 0; // últimos 5 minutos são grátis
+  return Math.ceil(0.9 * Math.pow(min, 0.75)) + 1;
+}
+function loteCusto() {
+  const k = Object.keys(s.lotes).length;
+  return { custo: { moedas: Math.round(1000 * Math.pow(1.8, k)), madeira: Math.round(80 * Math.pow(1.8, k)) }, tempo: 60 * Math.pow(4, k), k };
+}
+
+// ---------- ações ----------
+function iniciarConstrucao(t, x, y) {
+  const c = custoNivel(t, 1);
+  const motivo = motivoInvalido(t, x, y);
+  if (motivo) return toast(motivo, 'erro'), false;
+  if (contar(t) >= maxDe(t)) return toast('Limite atingido. Melhore a Prefeitura.', 'erro'), false;
+  if (ocupados() >= s.construtores) return toast('Todos os construtores estão ocupados.', 'erro'), false;
+  if (!pode(c)) return toast('Recursos insuficientes.', 'erro'), false;
+  pagar(c);
+  const tempo = tempoNivel(t, 1) * 1000;
+  s.predios.push({ id: s.nextId++, t, x, y, nivel: 0, alvo: 1, estado: 'obra', inicio: s.clock, fim: s.clock + tempo, estoque: 0 });
+  salvar();
+  return true;
+}
+function bloqueioMelhoria(p) {
+  const n = p.nivel + 1;
+  if (p.estado === 'obra') return 'Em obra';
+  if (n > nivelMax(p)) return 'Nível máximo do protótipo';
+  if (p.t !== 'prefeitura' && n > pf() + 1) return `Exige Prefeitura nível ${n - 1}`;
+  if (ocupados() >= s.construtores) return 'Construtores ocupados';
+  if (!pode(custoNivel(p.t, n))) return 'Recursos insuficientes';
+  return null;
+}
+function melhorar(p) {
+  const motivo = bloqueioMelhoria(p);
+  if (motivo) return toast(motivo, 'erro');
+  const n = p.nivel + 1;
+  pagar(custoNivel(p.t, n));
+  Object.assign(p, { estado: 'obra', alvo: n, inicio: s.clock, fim: s.clock + tempoNivel(p.t, n) * 1000 });
+  salvar();
+}
+function acelerar(obj) {
+  const g = custoAcelerar((obj.fim - s.clock) / 1000);
+  if (s.rec.gemas < g) return toast('Gemas insuficientes.', 'erro');
+  s.rec.gemas -= g;
+  obj.fim = s.clock;
+  checarObras();
+  salvar();
+}
+function concluir(p) {
+  const antes = p.nivel;
+  p.estado = 'ok'; p.nivel = p.alvo; delete p.alvo; delete p.inicio; delete p.fim;
+  if (p.t === 'prefeitura') {
+    s.rec.gemas += 20;
+    toast(`🏛️ Prefeitura nível ${p.nivel}! +20 💎 e novos prédios liberados.`, 'bom');
+  } else {
+    toast(antes ? `${nomeP(p)} melhorado para o nível ${p.nivel}!` : `${nomeP(p)} pronto!`, 'bom');
+  }
+  addFloat(p, '✔');
+}
+function checarObras() {
+  for (const p of s.predios) if (p.estado === 'obra' && p.fim <= s.clock) concluir(p);
+  for (const id in s.lotes) {
+    const l = s.lotes[id];
+    if (l.estado === 'obra' && l.fim <= s.clock) {
+      l.estado = 'aberto';
+      const lote = LOTES.find(x => x.id === id);
+      toast(`🗺️ ${lote.nome} foi explorado! Novo terreno disponível.`, 'bom');
+      const occ = ocupacao();
+      for (let i = 0; i < 4; i++) {
+        const x = lote.x0 + Math.floor(Math.random() * (lote.x1 - lote.x0 + 1));
+        const y = lote.y0 + Math.floor(Math.random() * (lote.y1 - lote.y0 + 1));
+        if (terra(x, y) && !occ.get(x + ',' + y)) { s.predios.push({ id: s.nextId++, t: 'arvore', x, y, nivel: 1, estado: 'ok', estoque: 0 }); occ.set(x + ',' + y, 1); }
+      }
+    }
+  }
+}
+function explorar(lote) {
+  const { custo, tempo, k } = loteCusto();
+  if (k >= pf()) return toast(`Melhore a Prefeitura para explorar mais terrenos (máx. ${pf()} agora).`, 'erro');
+  if (ocupados() >= s.construtores) return toast('Todos os construtores estão ocupados.', 'erro');
+  if (!pode(custo)) return toast('Recursos insuficientes.', 'erro');
+  pagar(custo);
+  s.lotes[lote.id] = { estado: 'obra', inicio: s.clock, fim: s.clock + tempo * 1000 };
+  salvar();
+  fecharSheet();
+}
+function coletar(p) {
+  const qtd = Math.floor(p.estoque || 0);
+  if (qtd < 1) return false;
+  const k = p.t === 'prefeitura' ? 'moedas' : prodDe(p).k;
+  s.rec[k] += qtd;
+  p.estoque -= qtd;
+  addFloat(p, `+${qtd} ${EMOJI[k]}`);
+  return true;
+}
+function demolir(p) {
+  s.predios = s.predios.filter(x => x !== p);
+  salvar();
+  fecharSheet();
+  toast(`${nomeP(p)} demolido.`);
+}
+
+// ---------- simulação (dt em segundos de jogo) ----------
+function sim(dt) {
+  checarObras();
+  let popMax = 0, jobs = 0, poll = 0, felB = 0, segB = 0, deco = 0, verde = 0, manut = 0, totPop = 0;
+  const casas = [], serv = { saude: [], seguranca: [] }, ativos = [];
+  for (const p of s.predios) {
+    const d = def(p);
+    if (d.pop && p.nivel >= 1) { popMax += popDe(p); casas.push(p); totPop += popDe(p); } // casa em reforma segue habitada
+    if (p.estado !== 'ok') continue;
+    ativos.push(p);
+    jobs += jobsDe(p);
+    poll += (d.poluicao || 0) * ef(p.nivel);
+    felB += (d.fel || 0) * ef(p.nivel);
+    segB += d.seg || 0;
+    if (d.deco) deco++;
+    verde += d.verde || 0;
+    manut += (d.manut || 0) * p.nivel;
+    if (d.cobre) serv[d.cobre].push(p);
+  }
+  const workers = s.pop * 0.6;
+  const occ = jobs > 0 ? Math.min(1, workers / jobs) : 0;
+  const employed = Math.min(workers, jobs);
+  const unemp = workers > 0.5 ? Math.max(0, workers - jobs) / workers : 0;
+  const greve = s.clock < s.greveAte;
+  const mult = occ * (greve ? 0.7 : 1);
+
+  let rendaMin = 0;
+  for (const p of ativos) {
+    const pr = prodDe(p);
+    if (!pr) continue;
+    const r = pr.v * mult;
+    if (pr.k === 'moedas') rendaMin += r;
+    p.estoque = Math.min(capDe(p), (p.estoque || 0) + r * dt / 60);
+  }
+  const impMin = employed * 4 * s.imposto * (1 + s.ind.economia / 200) * (greve ? 0.7 : 1);
+  st.impMin = impMin;
+  rendaMin += impMin;
+  const pr = pref();
+  pr.estoque = Math.min(capDe(pr), (pr.estoque || 0) + impMin * dt / 60);
+
+  const consumo = s.pop * 0.1;
+  s.rec.peixe -= consumo * dt / 60;
+  const fome = s.rec.peixe <= 0;
+  if (fome) s.rec.peixe = 0;
+  s.rec.moedas = Math.max(0, s.rec.moedas - manut * dt / 60);
+
+  const cov = tipo => {
+    if (!totPop) return 0;
+    let c = 0;
+    for (const h of casas) {
+      const hs = def(h).size, hx = h.x + hs / 2, hy = h.y + hs / 2;
+      if (serv[tipo].some(v => {
+        const vs = def(v).size;
+        return Math.max(Math.abs(v.x + vs / 2 - hx), Math.abs(v.y + vs / 2 - hy)) <= def(v).raio + (v.nivel - 1);
+      })) c += popDe(h);
+    }
+    return c / totPop;
+  };
+  const covS = cov('saude'), covG = cov('seguranca');
+  const I = s.ind, alvo = {};
+  alvo.ambiente = clamp(70 - poll * 3 + Math.min(25, verde), 0, 100);
+  alvo.saude = clamp(45 + 45 * covS - Math.max(0, poll - 6) * 1.5 + (fome ? -30 : 5), 0, 100);
+  alvo.seguranca = clamp(45 + 45 * covG - 60 * unemp + Math.min(10, segB), 0, 100);
+  alvo.economia = clamp(15 + 55 * occ + Math.min(30, rendaMin / 3), 0, 100);
+  alvo.felicidade = clamp(0.25 * (I.saude + I.seguranca + I.ambiente + I.economia) + felB + Math.min(10, deco)
+    - Math.max(0, (s.imposto - 0.10) * 150) - (fome ? 15 : 0), 0, 100);
+  const k = Math.min(1, 0.03 * dt);
+  for (const i in alvo) I[i] += (alvo[i] - I[i]) * k;
+
+  const atr = clamp((I.felicidade + I.saude + (1 - unemp) * 100) / 150, 0, 1.5);
+  if (s.pop < popMax) s.pop += (popMax - s.pop) * Math.min(1, 0.01 * atr * dt);
+  if (I.felicidade < 30) s.pop -= s.pop * 0.0008 * dt;
+  s.pop = clamp(s.pop, 0, popMax);
+
+  st = { popMax, jobs, workers, occ, employed, unemp, rendaMin, impMin, consumo, fome, manut, alvo, covS, covG, poll, greve, mult };
+
+  if (s.clock >= s.proxCrise) { s.proxCrise = s.clock + 90000; crises(); }
+}
+function crises() {
+  const I = s.ind, r = Math.random;
+  if (I.saude < 40 && r() < (40 - I.saude) / 40 * 0.6) {
+    const perda = Math.max(1, Math.ceil(s.pop * 0.1)); s.pop -= perda;
+    return toast(`🦠 Epidemia! ${perda} moradores deixaram a cidade. Construa clínicas perto das casas.`, 'crise');
+  }
+  if (I.seguranca < 35 && r() < (35 - I.seguranca) / 35 * 0.6) {
+    const perda = Math.floor(s.rec.moedas * 0.15); s.rec.moedas -= perda;
+    return toast(`🦹 Onda de roubos! −${fmt(perda)} moedas. Postos da guarda e empregos ajudam.`, 'crise');
+  }
+  if (I.felicidade < 25 && r() < 0.5) {
+    s.greveAte = s.clock + 120000;
+    return toast('✊ Greve! Produção −30% por 2 min. Baixe os impostos ou anime a cidade.', 'crise');
+  }
+  if (I.economia >= 70 && I.saude >= 70 && I.seguranca >= 70 && I.felicidade >= 70 && r() < 0.35) {
+    const b = 100 * pf(); s.rec.moedas += b;
+    toast(`🎉 Festival no porto! Turistas deixaram +${b} moedas.`, 'bom');
+  }
+}
+
+// ---------- ranking ----------
+const geo = arr => Math.exp(arr.reduce((a, v) => a + Math.log(Math.max(1, v)), 0) / arr.length);
+function metricas(ind, pop, renda) {
+  return {
+    prosperidade: geo(ind) * Math.log10(pop + 10),
+    riqueza: renda / Math.pow(pop + 1, 0.8) * 10,
+    seguranca: ind[2],
+    saude: ind[1],
+  };
+}
+function ranking(cat) {
+  const t = s.clock / 600000;
+  const lista = NPC.map((c, i) => ({ nome: c.nome, m: metricas(c.ind.map((v, j) => v + Math.sin(t + i + j) * 2), c.pop, c.renda), pop: c.pop }));
+  lista.push({ nome: s.nome, eu: true, pop: Math.floor(s.pop), m: metricas(IND.map(([k]) => s.ind[k]), s.pop, st.rendaMin || 0) });
+  return lista.sort((a, b) => b.m[cat] - a.m[cat]);
+}
+
+// ---------- canvas ----------
+const cv = $('#c');
+let ctx = cv.getContext('2d');
+let dpr = 1, W = 0, H = 0;
+const cam = { x: 0, y: 0, z: 1 };
+function resize() {
+  dpr = Math.min(2, window.devicePixelRatio || 1);
+  W = window.innerWidth; H = window.innerHeight;
+  cv.width = Math.round(W * dpr); cv.height = Math.round(H * dpr);
+}
+function centrar(tx, ty) {
+  const [wx, wy] = iso(tx, ty);
+  cam.x = W / 2 - wx * cam.z; cam.y = H / 2 - wy * cam.z;
+}
+const paraTela = (wx, wy) => [wx * cam.z + cam.x, wy * cam.z + cam.y];
+function paraTile(sx, sy) {
+  const wx = (sx - cam.x) / cam.z, wy = (sy - cam.y) / cam.z;
+  const a = wy / (TH / 2), b = wx / (TW / 2);
+  return [Math.floor((a + b) / 2), Math.floor((a - b) / 2)];
+}
+function poly(pts, cor, stroke) {
+  ctx.beginPath(); ctx.moveTo(pts[0][0], pts[0][1]);
+  for (let i = 1; i < pts.length; i++) ctx.lineTo(pts[i][0], pts[i][1]);
+  ctx.closePath();
+  if (cor) { ctx.fillStyle = cor; ctx.fill(); }
+  if (stroke) { ctx.strokeStyle = stroke; ctx.lineWidth = 1; ctx.stroke(); }
+}
+function losango(x, y, n = 1) {
+  return [iso(x, y), iso(x + n, y), iso(x + n, y + n), iso(x, y + n)];
+}
+const lerp = (a, b, f) => [a[0] + (b[0] - a[0]) * f, a[1] + (b[1] - a[1]) * f];
+
+const neve = Array.from({ length: 70 }, () => ({ x: Math.random(), y: Math.random(), v: 0.02 + Math.random() * 0.04, r: 1 + Math.random() * 1.6, f: Math.random() * 6 }));
+
+// O chão é desenhado uma vez numa imagem grande e só é refeito quando um terreno é liberado.
+const CH0 = -6, CH1 = MAP + 6;
+let chao = null, chaoSig = '';
+const CHX = (CH1 - CH0) * TW / 2, CHY = -CH0 * TH;
+function texturaTile(img, x, y) {
+  const pts = losango(x, y), [tx, ty] = iso(x, y), k = 1.08;
+  ctx.save();
+  ctx.beginPath(); ctx.moveTo(...pts[0]); for (let i = 1; i < 4; i++) ctx.lineTo(...pts[i]); ctx.closePath(); ctx.clip();
+  ctx.drawImage(img, tx - TW * k / 2, ty - TH * (k - 1) / 2, TW * k, TH * k);
+  ctx.restore();
+}
+function montarChao() {
+  const sig = Object.keys(s.lotes).filter(k => s.lotes[k].estado === 'aberto').sort().join(',');
+  if (chao && sig === chaoSig) return;
+  chaoSig = sig;
+  chao = chao || document.createElement('canvas');
+  chao.width = (CH1 - CH0) * TW; chao.height = (CH1 - CH0) * TH + 16;
+  const real = ctx;
+  ctx = chao.getContext('2d');
+  ctx.setTransform(1, 0, 0, 1, CHX, CHY);
+  ctx.imageSmoothingEnabled = false;
+  // diagonais em ordem de profundidade
+  for (let d = 2 * CH0; d <= 2 * (CH1 - 1); d++) for (let x = CH0; x < CH1; x++) {
+    const y = d - x;
+    if (y < CH0 || y >= CH1) continue;
+    const pts = losango(x, y);
+    if (!terra(x, y)) {
+      poly(pts, '#4f96cf');
+      if (A.tile_agua) { ctx.globalAlpha = 0.3; texturaTile(A.tile_agua, x, y); ctx.globalAlpha = 1; }
+      const perto = terra(x - 1, y) || terra(x, y - 1) || terra(x + 1, y) || terra(x, y + 1) || terra(x - 1, y - 1);
+      if (perto) poly(pts, 'rgba(225,242,255,0.35)');
+      continue;
+    }
+    if (A.tile_neve) texturaTile(A.tile_neve, x, y);
+    else poly(pts, (x + y) % 2 ? '#eef2fc' : '#e6ecf9', '#d5ddf0');
+    if (!liberado(x, y)) poly(pts, 'rgba(110,125,165,0.38)');
+    // paredão da ilha (dá profundidade como na referência)
+    const h = 10;
+    if (!terra(x, y + 1)) { const l = pts[3], b = pts[2]; poly([l, b, [b[0], b[1] + h], [l[0], l[1] + h]], '#7d89ae'); }
+    if (!terra(x + 1, y)) { const b = pts[2], r = pts[1]; poly([b, r, [r[0], r[1] + h], [b[0], b[1] + h]], '#9ea9cb'); }
+  }
+  ctx = real;
+}
+function desenharTiles(t) {
+  montarChao();
+  ctx.imageSmoothingEnabled = false;
+  ctx.drawImage(chao, -CHX, -CHY);
+  ctx.imageSmoothingEnabled = true;
+  ctx.fillStyle = 'rgba(255,255,255,0.5)';
+  for (let y = CH0; y < CH1; y++) for (let x = CH0; x < CH1; x++) {
+    if (terra(x, y) || Math.sin(t / 900 + x * 1.7 + y * 0.9) < 0.9) continue;
+    const [cx, cy] = iso(x + 0.5, y + 0.5);
+    ctx.fillRect(cx - 6, cy, 12, 1.5);
+  }
+}
+
+function prisma(x, y, n, h, parede, lado, topo, ins = 0.12) {
+  const T = iso(x + ins, y + ins), R = iso(x + n - ins, y + ins), Bt = iso(x + n - ins, y + n - ins), L = iso(x + ins, y + n - ins);
+  const up = p => [p[0], p[1] - h];
+  poly([L, Bt, up(Bt), up(L)], lado);
+  poly([Bt, R, up(R), up(Bt)], parede);
+  if (topo) poly([up(T), up(R), up(Bt), up(L)], topo);
+  return { T, R, B: Bt, L, h };
+}
+function janelas(c, n) {
+  ctx.fillStyle = '#ffd36b';
+  for (const f of n > 1 ? [0.3, 0.7] : [0.5]) {
+    const a = lerp(c.L, c.B, f), b = lerp(c.B, c.R, f);
+    ctx.fillRect(a[0] - 2, a[1] - c.h * 0.6, 4, 6);
+    ctx.fillRect(b[0] - 2, b[1] - c.h * 0.6, 4, 6);
+  }
+}
+function telhado(c, rh, cor, listrado) {
+  const up = p => [p[0], p[1] - c.h];
+  const T = up(c.T), R = up(c.R), Bt = up(c.B), L = up(c.L);
+  const apice = [(T[0] + Bt[0]) / 2, (T[1] + Bt[1]) / 2 - rh];
+  poly([L, Bt, apice], escurecer(cor));
+  poly([Bt, R, apice], cor);
+  if (listrado) {
+    ctx.strokeStyle = 'rgba(255,255,255,0.8)'; ctx.lineWidth = 2;
+    for (const f of [0.25, 0.5, 0.75]) { const a = lerp(L, Bt, f), b = lerp(Bt, R, f); ctx.beginPath(); ctx.moveTo(a[0], a[1]); ctx.lineTo(apice[0], apice[1]); ctx.moveTo(b[0], b[1]); ctx.lineTo(apice[0], apice[1]); ctx.stroke(); }
+  } else {
+    // neve no topo do telhado
+    poly([lerp(apice, L, 0.5), lerp(apice, Bt, 0.5), apice], '#f4f7ff');
+    poly([lerp(apice, Bt, 0.5), lerp(apice, R, 0.5), apice], '#ffffff');
+  }
+  return apice;
+}
+function escurecer(hex) {
+  const n = parseInt(hex.slice(1), 16);
+  const r = (n >> 16) * 0.75, g = ((n >> 8) & 255) * 0.75, b = (n & 255) * 0.75;
+  return `rgb(${r | 0},${g | 0},${b | 0})`;
+}
+
+// desenha um prédio; devolve o y (mundo) do topo, para posicionar bolhas e barras
+function desenharPredio(p, alpha = 1, gx = p.x, gy = p.y) {
+  const d = def(p), n = d.size, nivel = Math.max(1, p.nivel);
+  const base = iso(gx + n, gy + n), baseY = base[1];
+  ctx.globalAlpha = alpha;
+  const novo = p.estado === 'obra' && p.nivel === 0;
+  const nomeImg = novo ? 'obra' : (d.imgs ? d.imgs[nivel - 1] : d.img);
+  const img = A[nomeImg];
+  let topo;
+  if (img) {
+    const w = n * TW * 0.98 * (ESC[nomeImg] || 1), h = w * img.height / img.width;
+    const y0 = baseY - h + h * (DESCE[nomeImg] || 0);
+    ctx.drawImage(img, base[0] - w / 2, y0, w, h);
+    topo = y0;
+    if (alpha === 1) p._r = [base[0] - w / 2, y0, w, h];
+  } else if (novo) {
+    const c = prisma(gx, gy, n, 18, 'rgba(0,0,0,0)', 'rgba(0,0,0,0)', null, 0.15);
+    ctx.strokeStyle = '#8a6246'; ctx.lineWidth = 2;
+    for (const [a, b] of [[c.L, c.B], [c.B, c.R]]) {
+      ctx.beginPath(); ctx.moveTo(a[0], a[1]); ctx.lineTo(a[0], a[1] - 18); ctx.lineTo(b[0], b[1] - 18); ctx.lineTo(b[0], b[1]);
+      ctx.moveTo(a[0], a[1]); ctx.lineTo(b[0], b[1] - 18); ctx.stroke();
+    }
+    poly(losango(gx + 0.15, gy + 0.15, n - 0.3), 'rgba(181,133,96,0.35)');
+    topo = baseY - n * TH - 18;
+  } else if (p.t === 'arvore') {
+    const [cx, cy] = iso(gx + 0.5, gy + 0.5);
+    ctx.fillStyle = '#6b4a33'; ctx.fillRect(cx - 2, cy - 4, 4, 8);
+    for (let i = 0; i < 3; i++) poly([[cx - 12 + i * 2, cy - 4 - i * 9], [cx + 12 - i * 2, cy - 4 - i * 9], [cx, cy - 20 - i * 9]], i % 2 ? '#2f6b55' : '#3a7d63');
+    poly([[cx - 5, cy - 31], [cx + 5, cy - 31], [cx, cy - 38]], '#ffffff');
+    topo = cy - 40;
+  } else if (p.t === 'lampiao') {
+    const [cx, cy] = iso(gx + 0.5, gy + 0.5);
+    ctx.fillStyle = '#2e3a5c'; ctx.fillRect(cx - 1.5, cy - 30, 3, 32);
+    ctx.fillStyle = 'rgba(255,211,107,0.25)'; ctx.beginPath(); ctx.arc(cx, cy - 32, 10, 0, 7); ctx.fill();
+    ctx.fillStyle = '#ffd36b'; ctx.fillRect(cx - 4, cy - 36, 8, 8);
+    topo = cy - 40;
+  } else if (p.t === 'cais') {
+    const c = prisma(gx, gy, n, 6, '#8a6246', '#6b4a33', '#b58560', 0.05);
+    ctx.strokeStyle = '#8a6246'; ctx.lineWidth = 1;
+    for (let f = 0.15; f < 1; f += 0.15) { const a = lerp(c.T, c.R, f), b = lerp(c.L, c.B, f); ctx.beginPath(); ctx.moveTo(a[0], a[1] - 6); ctx.lineTo(b[0], b[1] - 6); ctx.stroke(); }
+    const [cx, cy] = iso(gx + 1, gy + 1);
+    poly([[cx - 10, cy - 10], [cx + 10, cy - 10], [cx + 6, cy - 4], [cx - 6, cy - 4]], '#c0473f');
+    ctx.fillStyle = '#e8dcc0'; ctx.fillRect(cx - 7, cy - 22, 3, 6); ctx.fillRect(cx + 3, cy - 18, 4, 4);
+    topo = cy - 30;
+  } else {
+    const alt = d.altura + (d.pop ? (nivel - 1) * 14 : (nivel - 1) * 6) + (p.t === 'prefeitura' ? (nivel - 1) * 10 : 0);
+    const c = prisma(gx, gy, n, alt, d.parede, d.lado, null);
+    janelas(c, n);
+    if (d.cruz) { const [cx, cy] = lerp(c.B, c.R, 0.5); ctx.fillStyle = '#c0473f'; ctx.fillRect(cx - 5, cy - alt * 0.85, 10, 3); ctx.fillRect(cx - 1.5, cy - alt * 0.85 - 3.5, 3, 10); }
+    if (d.farol) {
+      ctx.fillStyle = '#c0473f';
+      for (let f = 0.15; f < 0.9; f += 0.3) { const a = [c.L[0], c.L[1] - alt * f], b = [c.B[0], c.B[1] - alt * f], r = [c.R[0], c.R[1] - alt * f]; poly([a, b, r, [r[0], r[1] - 8], [b[0], b[1] - 8], [a[0], a[1] - 8]], '#c0473f'); }
+      const [cx, cy] = [(c.T[0] + c.B[0]) / 2, (c.T[1] + c.B[1]) / 2 - alt];
+      const pulso = 0.5 + 0.5 * Math.sin(performance.now() / 300);
+      ctx.fillStyle = `rgba(255,220,120,${0.25 + 0.35 * pulso})`; ctx.beginPath(); ctx.arc(cx, cy - 6, 16, 0, 7); ctx.fill();
+      ctx.fillStyle = '#ffd36b'; ctx.fillRect(cx - 5, cy - 12, 10, 10);
+      topo = cy - 20;
+    } else {
+      const ap = telhado(c, n * 9, d.telhado, d.listrado);
+      topo = ap[1];
+      if (p.t === 'prefeitura' && nivel >= 2) {
+        const tw = prisma(gx + 1.1, gy + 1.1, 0.8, alt + 26 + (nivel - 2) * 14, '#d7dcef', '#aab2d2', null, 0);
+        ctx.fillStyle = '#fff8e1';
+        const [cx, cy] = lerp(tw.B, tw.R, 0.5); ctx.beginPath(); ctx.arc(cx, cy - tw.h + 8, 4, 0, 7); ctx.fill();
+        topo = Math.min(topo, telhado(tw, 14, '#c0473f')[1]);
+      }
+      if (d.pop) { const up = [c.R[0], c.R[1] - alt], [cx, cy] = lerp(ap, up, 0.45); ctx.fillStyle = '#5b3b2a'; ctx.fillRect(cx - 2, cy - 9, 5, 10); ctx.fillStyle = '#fff'; ctx.fillRect(cx - 3, cy - 10, 7, 2); }
+    }
+  }
+  ctx.globalAlpha = 1;
+  return topo;
+}
+
+function render(t) {
+  ctx.setTransform(1, 0, 0, 1, 0, 0);
+  ctx.clearRect(0, 0, cv.width, cv.height);
+  ctx.setTransform(dpr * cam.z, 0, 0, dpr * cam.z, dpr * cam.x, dpr * cam.y);
+  desenharTiles(t);
+
+  // prédios em ordem de profundidade
+  const lista = s.predios.map(p => ({ p, k: p.x + p.y + def(p).size * 2 }));
+  if (ui.placing) lista.push({ ghost: true, p: { t: ui.placing.t, x: ui.placing.x, y: ui.placing.y, nivel: 1, estado: 'ok' }, k: ui.placing.x + ui.placing.y + B[ui.placing.t].size * 2 + 0.5 });
+  lista.sort((a, b) => a.k - b.k || a.p.x - b.p.x);
+  const overlays = [];
+  for (const it of lista) {
+    if (it.ghost) {
+      const ok = !motivoInvalido(it.p.t, it.p.x, it.p.y);
+      poly(losango(it.p.x, it.p.y, B[it.p.t].size), ok ? 'rgba(60,170,90,0.45)' : 'rgba(200,60,60,0.45)', ok ? '#2f8a4c' : '#a33');
+      desenharPredio(it.p, 0.75);
+      continue;
+    }
+    const topo = desenharPredio(it.p);
+    overlays.push({ p: it.p, topo });
+  }
+  // terrenos bloqueados: placas
+  const placas = [];
+  for (const l of LOTES) {
+    const est = s.lotes[l.id];
+    if (est && est.estado === 'aberto') continue;
+    const [wx, wy] = iso((l.x0 + l.x1 + 1) / 2, (l.y0 + l.y1 + 1) / 2);
+    placas.push({ l, est, wx, wy });
+  }
+
+  // camada de interface do canvas (coordenadas de tela)
+  ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+  hits = [];
+  ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+  for (const { p, topo } of overlays) {
+    const n = def(p).size;
+    const [sx] = paraTela(iso(p.x + n / 2, p.y + n / 2)[0], 0);
+    const sy = paraTela(0, topo)[1] - 10;
+    if (p.estado === 'obra') {
+      const tot = p.fim - p.inicio, f = tot > 0 ? clamp(1 - (p.fim - s.clock) / tot, 0, 1) : 1;
+      ctx.fillStyle = 'rgba(28,43,74,0.9)'; rr(sx - 34, sy - 16, 68, 22, 8); ctx.fill();
+      ctx.fillStyle = '#3c9a5a'; rr(sx - 30, sy - 2, 60 * f, 3, 1.5); ctx.fill();
+      ctx.fillStyle = '#fff'; ctx.font = 'bold 11px system-ui, sans-serif';
+      ctx.fillText('⏳ ' + fmtTempo((p.fim - s.clock) / 1000), sx, sy - 8);
+    } else if (p.estoque >= Math.max(1, capDe(p) * 0.15)) {
+      const k = p.t === 'prefeitura' ? 'moedas' : prodDe(p).k;
+      const bob = Math.sin(t / 300 + p.id) * 2;
+      const cheio = p.estoque >= capDe(p) - 0.5;
+      ctx.fillStyle = cheio ? '#c8873a' : '#fff'; ctx.strokeStyle = '#1c2b4a'; ctx.lineWidth = 2;
+      ctx.beginPath(); ctx.arc(sx, sy - 6 + bob, 15, 0, 7); ctx.fill(); ctx.stroke();
+      const icoImg = A[ICON_ASSET[k]];
+      if (icoImg) ctx.drawImage(icoImg, sx - 10, sy - 16 + bob, 20, 20);
+      else { ctx.font = '16px system-ui, sans-serif'; ctx.fillText(EMOJI[k], sx, sy - 5 + bob); }
+      hits.push({ x: sx - 18, y: sy - 24 + bob, w: 36, h: 36, fn: () => coletar(p) });
+    }
+  }
+  for (const { l, est, wx, wy } of placas) {
+    const [sx, sy] = paraTela(wx, wy);
+    ctx.font = 'bold 12px system-ui, sans-serif';
+    const txt = est && est.estado === 'obra' ? `${l.nome} · ⏳ ${fmtTempo((est.fim - s.clock) / 1000)}` : `🔒 ${l.nome}`;
+    const w = ctx.measureText(txt).width + 18;
+    ctx.fillStyle = '#c8873a'; ctx.strokeStyle = '#6b4320'; ctx.lineWidth = 2;
+    rr(sx - w / 2, sy - 12, w, 24, 4); ctx.fill(); ctx.stroke();
+    ctx.fillStyle = '#2a1a0a'; ctx.fillText(txt, sx, sy + 1);
+    hits.push({ x: sx - w / 2, y: sy - 12, w, h: 24, fn: () => abrirSheet('lote', l.id) });
+  }
+  // textos flutuantes
+  ctx.font = 'bold 15px system-ui, sans-serif';
+  for (let i = floats.length - 1; i >= 0; i--) {
+    const f = floats[i], age = (t - f.t0) / 1200;
+    if (age > 1) { floats.splice(i, 1); continue; }
+    const [sx, sy] = paraTela(f.wx, f.wy);
+    ctx.globalAlpha = 1 - age;
+    ctx.lineWidth = 3; ctx.strokeStyle = '#1c2b4a'; ctx.strokeText(f.txt, sx, sy - 30 - age * 30);
+    ctx.fillStyle = '#fff'; ctx.fillText(f.txt, sx, sy - 30 - age * 30);
+    ctx.globalAlpha = 1;
+  }
+  // neve
+  ctx.fillStyle = 'rgba(255,255,255,0.85)';
+  for (const f of neve) {
+    f.y += f.v / 60; if (f.y > 1.02) { f.y = -0.02; f.x = Math.random(); }
+    const x = (f.x + Math.sin(t / 1500 + f.f) * 0.01) * W;
+    ctx.fillRect(x, f.y * H, f.r * 1.6, f.r * 1.6);
+  }
+}
+function rr(x, y, w, h, r) {
+  ctx.beginPath(); ctx.moveTo(x + r, y); ctx.arcTo(x + w, y, x + w, y + h, r); ctx.arcTo(x + w, y + h, x, y + h, r);
+  ctx.arcTo(x, y + h, x, y, r); ctx.arcTo(x, y, x + w, y, r); ctx.closePath();
+}
+function addFloat(p, txt) {
+  const n = def(p).size, [wx, wy] = iso(p.x + n / 2, p.y + n / 2);
+  floats.push({ wx, wy, txt, t0: performance.now() });
+}
+
+// ---------- entrada (toque, arrastar, pinça, roda) ----------
+const ptrs = new Map();
+let gesto = null;
+cv.addEventListener('pointerdown', e => {
+  cv.setPointerCapture(e.pointerId);
+  ptrs.set(e.pointerId, { x: e.clientX, y: e.clientY });
+  if (ptrs.size === 1) gesto = { tipo: 'pan', sx: e.clientX, sy: e.clientY, cx: cam.x, cy: cam.y, moveu: false };
+  else if (ptrs.size === 2) {
+    const [a, b] = [...ptrs.values()];
+    gesto = { tipo: 'pinca', d0: Math.hypot(a.x - b.x, a.y - b.y), z0: cam.z, mx: (a.x + b.x) / 2, my: (a.y + b.y) / 2, cx: cam.x, cy: cam.y, moveu: true };
+  }
+});
+cv.addEventListener('pointermove', e => {
+  if (!ptrs.has(e.pointerId)) return;
+  ptrs.set(e.pointerId, { x: e.clientX, y: e.clientY });
+  if (!gesto) return;
+  if (gesto.tipo === 'pan' && ptrs.size === 1) {
+    const dx = e.clientX - gesto.sx, dy = e.clientY - gesto.sy;
+    if (Math.hypot(dx, dy) > 8) gesto.moveu = true;
+    if (gesto.moveu) { cam.x = gesto.cx + dx; cam.y = gesto.cy + dy; limitarCam(); }
+  } else if (gesto.tipo === 'pinca' && ptrs.size === 2) {
+    const [a, b] = [...ptrs.values()];
+    const z = clamp(gesto.z0 * Math.hypot(a.x - b.x, a.y - b.y) / gesto.d0, 0.5, 3);
+    const mx = (a.x + b.x) / 2, my = (a.y + b.y) / 2;
+    cam.x = mx - (gesto.mx - gesto.cx) * z / gesto.z0; cam.y = my - (gesto.my - gesto.cy) * z / gesto.z0; cam.z = z;
+    limitarCam();
+  }
+});
+const fimPtr = e => {
+  if (!ptrs.has(e.pointerId)) return;
+  ptrs.delete(e.pointerId);
+  if (gesto && gesto.tipo === 'pan' && !gesto.moveu && ptrs.size === 0 && e.type === 'pointerup') toque(e.clientX, e.clientY);
+  if (ptrs.size === 0) gesto = null;
+  else if (ptrs.size === 1) { const [p] = [...ptrs.values()]; gesto = { tipo: 'pan', sx: p.x, sy: p.y, cx: cam.x, cy: cam.y, moveu: true }; }
+};
+cv.addEventListener('pointerup', fimPtr);
+cv.addEventListener('pointercancel', fimPtr);
+cv.addEventListener('wheel', e => {
+  e.preventDefault();
+  const z = clamp(cam.z * (e.deltaY < 0 ? 1.1 : 0.9), 0.5, 3);
+  cam.x = e.clientX - (e.clientX - cam.x) * z / cam.z; cam.y = e.clientY - (e.clientY - cam.y) * z / cam.z; cam.z = z;
+  limitarCam();
+}, { passive: false });
+function limitarCam() {
+  const [cx, cy] = iso(MAP / 2, MAP / 2);
+  const sx = cx * cam.z + cam.x, sy = cy * cam.z + cam.y;
+  const mx = MAP * TW / 2 * cam.z * 0.6, my = MAP * TH / 2 * cam.z * 0.8;
+  cam.x += clamp(sx, W / 2 - mx, W / 2 + mx) - sx;
+  cam.y += clamp(sy, H / 2 - my, H / 2 + my) - sy;
+}
+
+function toque(x, y) {
+  if (ui.placing) {
+    const [tx, ty] = paraTile(x, y), n = B[ui.placing.t].size;
+    ui.placing.x = tx - Math.floor((n - 1) / 2); ui.placing.y = ty - Math.floor((n - 1) / 2);
+    atualizarPlacebar();
+    return;
+  }
+  for (let i = hits.length - 1; i >= 0; i--) {
+    const h = hits[i];
+    if (x >= h.x && x <= h.x + h.w && y >= h.y && y <= h.y + h.h) { h.fn(); return; }
+  }
+  const [tx, ty] = paraTile(x, y);
+  const wx = (x - cam.x) / cam.z, wy = (y - cam.y) / cam.z;
+  const porImg = [...s.predios].sort((a, b) => (b.x + b.y + def(b).size * 2) - (a.x + a.y + def(a).size * 2))
+    .find(q => q._r && !def(q).deco && wx >= q._r[0] && wx <= q._r[0] + q._r[2] && wy >= q._r[1] && wy <= q._r[1] + q._r[3]);
+  const p = porImg || ocupacao().get(tx + "," + ty);
+  if (p) {
+    if (p.estado === 'ok' && coletar(p)) return;
+    return abrirSheet('predio', p.id);
+  }
+  if (terra(tx, ty) && !liberado(tx, ty)) { const l = loteDe(tx, ty); if (l) return abrirSheet('lote', l.id); }
+  fecharSheet();
+}
+
+// ---------- posicionamento ----------
+function comecarPosicionar(t) {
+  fecharSheet();
+  const [cx, cy] = paraTile(W / 2, H / 2), n = B[t].size, occ = ocupacao();
+  let melhor = null;
+  for (let r = 0; r < MAP && !melhor; r++) {
+    for (let dy = -r; dy <= r && !melhor; dy++) for (let dx = -r; dx <= r; dx++) {
+      if (Math.max(Math.abs(dx), Math.abs(dy)) !== r) continue;
+      if (!motivoInvalido(t, cx + dx, cy + dy, occ)) { melhor = [cx + dx, cy + dy]; break; }
+    }
+  }
+  if (!melhor) melhor = [cx - Math.floor((n - 1) / 2), cy - Math.floor((n - 1) / 2)];
+  ui.placing = { t, x: melhor[0], y: melhor[1] };
+  const [px, py] = paraTela(...iso(melhor[0] + n / 2, melhor[1] + n / 2));
+  if (px < 40 || px > W - 40 || py < 120 || py > H - 160) centrar(melhor[0] + n / 2, melhor[1] + n / 2);
+  $('#nav').hidden = true; $('#placebar').hidden = false;
+  atualizarPlacebar();
+}
+function atualizarPlacebar() {
+  if (!ui.placing) return;
+  const m = motivoInvalido(ui.placing.t, ui.placing.x, ui.placing.y);
+  $('#placeinfo').innerHTML = `<b>${B[ui.placing.t].emoji} ${Array.isArray(B[ui.placing.t].nome) ? B[ui.placing.t].nome[0] : B[ui.placing.t].nome}</b><br><small>${m ? '⚠️ ' + m : 'Toque no mapa para mover · ✓ para construir'}</small>`;
+  $('#place-ok').disabled = !!m;
+}
+function pararPosicionar() {
+  ui.placing = null;
+  $('#nav').hidden = false; $('#placebar').hidden = true;
+}
+
+// ---------- interface (HTML) ----------
+function toast(msg, tipo = '') {
+  const el = document.createElement('div');
+  el.className = 'toast ' + tipo; el.textContent = msg;
+  $('#toasts').prepend(el);
+  while ($('#toasts').children.length > 3) $('#toasts').lastChild.remove();
+  setTimeout(() => el.classList.add('sai'), tipo === 'crise' ? 5500 : 3500);
+  setTimeout(() => el.remove(), tipo === 'crise' ? 6000 : 4000);
+}
+function corInd(v) { return v >= 65 ? '#4fbf74' : v >= 40 ? '#e7b84a' : '#e0574f'; }
+function atualizarHUD() {
+  $('#top').innerHTML = [
+    `<div class="chip">${ico('moedas')} ${fmt(s.rec.moedas)}</div>`,
+    `<div class="chip">${ico('gemas')} ${fmt(s.rec.gemas)}</div>`,
+    `<div class="chip">${ico('madeira')} ${fmt(s.rec.madeira)}</div>`,
+    `<div class="chip ${st.fome ? 'alerta' : ''}">${ico('peixe')} ${fmt(s.rec.peixe)}</div>`,
+    `<div class="chip">${ico('pop')} ${fmt(s.pop)}/${fmt(st.popMax || 0)}</div>`,
+    `<div class="chip">🔨 ${ocupados()}/${s.construtores}</div>`,
+  ].join('');
+  $('#inds').innerHTML = IND.map(([k, , e]) => {
+    const v = s.ind[k], a = st.alvo ? st.alvo[k] : v, seta = a > v + 1 ? '▲' : a < v - 1 ? '▼' : '';
+    return `<div class="ind" data-action="cidade"><span>${AICO[k] ? ico(k) : e}</span><div class="bar"><i style="width:${v}%;background:${corInd(v)}"></i></div><small>${Math.round(v)}${seta}</small></div>`;
+  }).join('');
+}
+
+function abrirSheet(tipo, arg) {
+  ui.sheet = tipo; ui.sheetArg = arg; ui.confirmar = null;
+  $('#sheet').hidden = false;
+  renderSheet();
+}
+function fecharSheet() { ui.sheet = null; $('#sheet').hidden = true; }
+function renderSheet() {
+  if (!ui.sheet) return;
+  const fn = { construir: sheetConstruir, predio: sheetPredio, lote: sheetLote, cidade: sheetCidade, ranking: sheetRanking, loja: sheetLoja }[ui.sheet];
+  const html = fn(ui.sheetArg);
+  if (html === null) return fecharSheet();
+  $('#sheet-body').innerHTML = html;
+}
+
+function sheetConstruir() {
+  const cards = MENU.map(t => {
+    const d = B[t], c = custoNivel(t, 1), qtd = contar(t), mx = maxDe(t);
+    let motivo = null;
+    if (pf() < d.unlock) motivo = `Prefeitura nível ${d.unlock}`;
+    else if (qtd >= mx) motivo = mx === 0 ? `Prefeitura nível ${pf() + 1}` : 'Limite atingido';
+    const nImg = d.imgs ? d.imgs[0] : d.img;
+    const thumb = A[nImg] ? `<img src="${urlDe(nImg)}" alt="">` : d.emoji;
+    return `<button class="card ${motivo ? 'off' : ''}" ${motivo ? 'disabled' : ''} data-action="build" data-t="${t}">
+      <div class="thumb">${thumb}</div>
+      <b>${Array.isArray(d.nome) ? d.nome[0] : d.nome}</b>
+      <small>${d.resumo}</small>
+      <div class="custo">${custoTxt(c)}</div>
+      <small>${ico('relogio')} ${fmtTempo(tempoNivel(t, 1))} · ${qtd}/${mx}</small>
+      ${motivo ? `<small class="lock">🔒 ${motivo}</small>` : ''}
+    </button>`;
+  }).join('');
+  return `<h2>🔨 Construir</h2><p class="sub">Construtores livres: ${s.construtores - ocupados()} de ${s.construtores}</p><div class="grid">${cards}</div>`;
+}
+
+function sheetPredio(id) {
+  const p = s.predios.find(x => x.id === id);
+  if (!p) return null;
+  const d = def(p), linhas = [];
+  let html = `<h2>${d.emoji} ${nomeP(p, Math.max(1, p.nivel))} <span class="nv">${p.nivel ? 'Nível ' + p.nivel : 'Em construção'}</span></h2><p class="sub">${d.desc}</p>`;
+  if (p.estado === 'obra') {
+    const rest = (p.fim - s.clock) / 1000, g = custoAcelerar(rest);
+    const tot = p.fim - p.inicio, f = tot > 0 ? clamp(1 - (p.fim - s.clock) / tot, 0, 1) : 1;
+    html += `<div class="prog"><i style="width:${f * 100}%"></i></div><p>${ico('relogio')} Faltam <b>${fmtTempo(rest)}</b>${p.nivel ? ` para o nível ${p.alvo}` : ''}</p>
+      <button class="btn azul" data-action="acelerar" data-id="${p.id}">${g ? `Acelerar agora · ${ico('gemas')} ${g}` : 'Concluir grátis'}</button>
+      <p class="dica">Os últimos 5 minutos de qualquer obra são grátis.</p>`;
+    return html;
+  }
+  if (d.pop) linhas.push(`${ico('pop')} Moradia para <b>${popDe(p)}</b> pessoas`);
+  if (d.jobs) linhas.push(`👷 <b>${jobsDe(p)}</b> empregos`);
+  const pr = prodDe(p);
+  if (pr) linhas.push(`${ico(pr.k)} Produz <b>${(pr.v * (st.mult || 0)).toFixed(1).replace('.', ',')}</b>/min <small>(${Math.round((st.mult || 0) * 100)}% dos trabalhadores${st.greve ? ', greve!' : ''})</small>`);
+  if (d.cobre) linhas.push(`📍 Cobre casas num raio de <b>${d.raio + p.nivel - 1}</b> · manutenção ${ico('moedas')} ${d.manut * p.nivel}/min`);
+  if (d.fel) linhas.push(`${ico('felicidade')} Felicidade +${Math.round(d.fel * ef(p.nivel))}`);
+  if (p.t === 'prefeitura') linhas.push(`${ico('moedas')} Impostos: <b>${(st.impMin || 0).toFixed(1).replace('.', ',')}</b>/min com alíquota de ${Math.round(s.imposto * 100)}%`);
+  if (pr || p.t === 'prefeitura') {
+    const k = pr ? pr.k : 'moedas';
+    linhas.push(`📦 Armazenado: <b>${fmt(p.estoque)}</b> / ${fmt(capDe(p))}`);
+    html += `<ul class="linhas">${linhas.map(l => `<li>${l}</li>`).join('')}</ul>
+      <button class="btn verde" data-action="coletar" data-id="${p.id}" ${p.estoque < 1 ? 'disabled' : ''}>Coletar ${ico(k)} ${fmt(p.estoque)}</button>`;
+  } else {
+    html += `<ul class="linhas">${linhas.map(l => `<li>${l}</li>`).join('')}</ul>`;
+  }
+  if (p.t === 'prefeitura') html += `<button class="btn azul" data-action="cidade">Impostos e indicadores</button>`;
+  if (!d.deco) {
+    const n = p.nivel + 1;
+    if (n <= nivelMax(p)) {
+      const mot = bloqueioMelhoria(p);
+      const ganho = d.pop ? `${popDe(p)} → ${d.pop[n - 1]} moradores` : pr ? `produção +40%` : p.t === 'prefeitura' ? 'libera prédios, terrenos e +20 💎' : 'efeito +40%';
+      html += `<div class="upg"><b>Melhorar para nível ${n}</b><small>${ganho}</small>
+        <div class="custo">${custoTxt(custoNivel(p.t, n))} · ${ico('relogio')} ${fmtTempo(tempoNivel(p.t, n))}</div>
+        <button class="btn" data-action="melhorar" data-id="${p.id}" ${mot ? 'disabled' : ''}>${mot || 'Melhorar'}</button></div>`;
+    } else html += `<p class="dica">Nível máximo no protótipo.</p>`;
+  }
+  if (p.t !== 'prefeitura') {
+    html += ui.confirmar === p.id
+      ? `<button class="btn vermelho" data-action="demolir" data-id="${p.id}">Confirmar demolição (sem reembolso)</button>`
+      : `<button class="btn link" data-action="pre-demolir" data-id="${p.id}">Demolir</button>`;
+  }
+  return html;
+}
+
+function sheetLote(id) {
+  const l = LOTES.find(x => x.id === id), est = s.lotes[id];
+  if (!l || (est && est.estado === 'aberto')) return null;
+  const tam = `${l.x1 - l.x0 + 1}×${l.y1 - l.y0 + 1}`;
+  let html = `<h2>🗺️ ${l.nome}</h2><p class="sub">Terreno de ${tam} tiles coberto por névoa. Explore para expandir a cidade.</p>`;
+  if (est && est.estado === 'obra') {
+    const rest = (est.fim - s.clock) / 1000, g = custoAcelerar(rest);
+    return html + `<p>${ico('relogio')} Exploração termina em <b>${fmtTempo(rest)}</b></p>
+      <button class="btn azul" data-action="acelerar-lote" data-id="${id}">${g ? `Acelerar · ${ico('gemas')} ${g}` : 'Concluir grátis'}</button>`;
+  }
+  const { custo, tempo, k } = loteCusto();
+  const mot = k >= pf() ? `Exige Prefeitura nível ${k + 1}` : ocupados() >= s.construtores ? 'Construtores ocupados' : !pode(custo) ? 'Recursos insuficientes' : null;
+  return html + `<div class="custo">${custoTxt(custo)} · ${ico('relogio')} ${fmtTempo(tempo)}</div>
+    <p class="dica">Cada terreno explorado deixa o próximo 1,8× mais caro. Você pode explorar 1 terreno por nível da Prefeitura.</p>
+    <button class="btn" data-action="explorar" data-id="${id}" ${mot ? 'disabled' : ''}>${mot || 'Explorar terreno'}</button>`;
+}
+
+function sheetCidade() {
+  const inds = IND.map(([k, nome, e]) => {
+    const v = s.ind[k], a = st.alvo ? st.alvo[k] : v;
+    return `<div class="indl"><div class="indh"><span>${AICO[k] ? ico(k) : e} <b>${nome}</b></span><span>${Math.round(v)} <small>→ ${Math.round(a)}</small></span></div>
+      <div class="bar grande"><i style="width:${v}%;background:${corInd(v)}"></i><em style="left:${a}%"></em></div><small>${IND_AJUDA[k]}</small></div>`;
+  }).join('');
+  const penal = Math.max(0, (s.imposto - 0.10) * 150);
+  return `<h2>🏛️ ${s.nome}</h2>
+    <div class="stats">
+      <div>${ico('pop')} População<b>${fmt(s.pop)} / ${fmt(st.popMax || 0)}</b></div>
+      <div>👷 Empregos<b>${fmt(st.employed || 0)} / ${fmt(st.jobs || 0)}</b></div>
+      <div>🚫 Desemprego<b>${Math.round((st.unemp || 0) * 100)}%</b></div>
+      <div>${ico('moedas')} Renda<b>${(st.rendaMin || 0).toFixed(1).replace('.', ',')}/min</b></div>
+      <div>${ico('peixe')} Consumo<b>${(st.consumo || 0).toFixed(1).replace('.', ',')}/min</b></div>
+      <div>🔧 Manutenção<b>${fmt(st.manut || 0)}/min</b></div>
+    </div>
+    <div class="imposto"><b>Imposto: <span id="imp-v">${Math.round(s.imposto * 100)}%</span></b>
+      <input type="range" min="0" max="30" value="${Math.round(s.imposto * 100)}" id="imp">
+      <small id="imp-e">${penal ? `Felicidade −${Math.round(penal)}` : 'Até 10% não afeta a Felicidade'}</small></div>
+    ${st.fome ? '<p class="alerta-txt">⚠️ Sem peixe! Saúde e Felicidade estão caindo. Construa ou colete o cais de pesca.</p>' : ''}
+    <h3>Indicadores</h3>${inds}
+    <h3>Opções do protótipo</h3>
+    <div class="row"><span>Velocidade (teste)</span>
+      <div class="seg">${[1, 10, 60].map(v => `<button class="${s.speed === v ? 'on' : ''}" data-action="speed" data-v="${v}">${v}×</button>`).join('')}</div></div>
+    ${ui.installEvt ? '<button class="btn azul" data-action="instalar">📲 Instalar o app</button>' : ''}
+    ${ui.confirmar === 'reset' ? '<button class="btn vermelho" data-action="reset">Confirmar: apagar cidade e recomeçar</button>' : '<button class="btn link" data-action="pre-reset">Recomeçar do zero</button>'}`;
+}
+
+function sheetRanking() {
+  const cats = [['prosperidade', 'Prosperidade'], ['riqueza', 'Riqueza'], ['seguranca', 'Segurança'], ['saude', 'Saúde']];
+  const lista = ranking(ui.rankTab);
+  const exp = {
+    prosperidade: 'Média geométrica dos indicadores × tamanho (log). Abandonar um indicador derruba sua nota.',
+    riqueza: 'Renda por habitante: eficiência, não tamanho.',
+    seguranca: 'Indicador de Segurança da cidade.',
+    saude: 'Indicador de Saúde da cidade.',
+  }[ui.rankTab];
+  return `<h2>🏆 Ranking da liga</h2>
+    <div class="seg tabs">${cats.map(([k, n]) => `<button class="${ui.rankTab === k ? 'on' : ''}" data-action="rank" data-k="${k}">${n}</button>`).join('')}</div>
+    <p class="dica">${exp}</p>
+    <ol class="rank">${lista.map((c, i) => `<li class="${c.eu ? 'eu' : ''}"><span class="pos">${i + 1}</span><span class="nm">${c.nome}<small>${ico('pop')} ${fmt(c.pop)}</small></span><b>${Math.round(c.m[ui.rankTab])}</b></li>`).join('')}</ol>
+    <p class="dica">Protótipo: as outras cidades são fictícias. Na versão online, o ranking vem do servidor.</p>`;
+}
+
+function sheetLoja() {
+  const hoje = new Date().toDateString();
+  if (s.anuncios.dia !== hoje) s.anuncios = { dia: hoje, n: 0 };
+  const custoC = 250 * (s.construtores - 1);
+  return `<h2>💎 Loja</h2>
+    <p class="aviso">Protótipo: nenhuma compra real é feita aqui.</p>
+    <div class="oferta"><b>Pacote do Intendente</b><small>500 💎 + skin exclusiva da Prefeitura · uma vez só</small><button class="btn" disabled>R$ 9,90</button></div>
+    <div class="grid">${PACOTES.map(p => `<div class="card"><div class="thumb">💎</div><b>${p.gemas} gemas</b><small>${p.nome}${p.bonus ? ' · ' + p.bonus : ''}</small><button class="btn" disabled>${p.preco}</button></div>`).join('')}</div>
+    <h3>Grátis</h3>
+    <div class="oferta"><b>Assistir anúncio</b><small>+5 💎 · ${8 - s.anuncios.n} restantes hoje (simulado)</small>
+      <button class="btn verde" data-action="anuncio" ${s.anuncios.n >= 8 ? 'disabled' : ''}>Assistir</button></div>
+    <h3>Construtores</h3>
+    <div class="oferta"><b>Contratar construtor nº ${s.construtores + 1}</b><small>Mais obras ao mesmo tempo</small>
+      <button class="btn azul" data-action="construtor" ${s.construtores >= 5 || s.rec.gemas < custoC ? 'disabled' : ''}>${s.construtores >= 5 ? 'Máximo' : `${ico('gemas')} ${custoC}`}</button></div>
+    <h3>Em breve</h3>
+    <div class="oferta"><b>Passe de Inverno</b><small>40 níveis · skins e decorações exclusivas · R$ 27,90</small></div>
+    <div class="oferta"><b>Clube do Prefeito</b><small>40 💎/dia, construtor extra, +20% armazém · R$ 19,90/mês</small></div>`;
+}
+
+// ---------- ações dos botões ----------
+document.addEventListener('click', e => {
+  const b = e.target.closest('[data-action]');
+  if (!b || b.disabled) return;
+  const a = b.dataset.action, id = Number(b.dataset.id);
+  const p = s.predios.find(x => x.id === id);
+  switch (a) {
+    case 'construir': return abrirSheet('construir');
+    case 'cidade': return abrirSheet('cidade');
+    case 'ranking': return abrirSheet('ranking');
+    case 'loja': return abrirSheet('loja');
+    case 'close': return fecharSheet();
+    case 'build': return comecarPosicionar(b.dataset.t);
+    case 'place-ok':
+      if (ui.placing && iniciarConstrucao(ui.placing.t, ui.placing.x, ui.placing.y)) pararPosicionar();
+      return;
+    case 'place-cancel': return pararPosicionar();
+    case 'acelerar': if (p) acelerar(p); break;
+    case 'acelerar-lote': { const l = s.lotes[b.dataset.id]; if (l) acelerar(l); break; }
+    case 'coletar': if (p) coletar(p); break;
+    case 'melhorar': if (p) melhorar(p); break;
+    case 'pre-demolir': ui.confirmar = id; break;
+    case 'demolir': if (p) return demolir(p); break;
+    case 'explorar': return explorar(LOTES.find(l => l.id === b.dataset.id));
+    case 'rank': ui.rankTab = b.dataset.k; break;
+    case 'speed': s.speed = Number(b.dataset.v); toast(s.speed > 1 ? `Modo teste: tempo ${s.speed}× mais rápido.` : 'Velocidade normal.'); break;
+    case 'pre-reset': ui.confirmar = 'reset'; break;
+    case 'reset': try { localStorage.removeItem(SAVE_KEY); } catch (e) { /* ignora */ } s = novoJogo(); equilibrar(); centrar(15, 15); fecharSheet(); toast('Nova cidade fundada!', 'bom'); return;
+    case 'instalar': ui.installEvt.prompt(); ui.installEvt = null; break;
+    case 'anuncio': s.anuncios.n++; s.rec.gemas += 5; toast('+5 💎 (anúncio simulado)', 'bom'); break;
+    case 'construtor': { const c = 250 * (s.construtores - 1); if (s.rec.gemas >= c && s.construtores < 5) { s.rec.gemas -= c; s.construtores++; toast(`Novo construtor contratado! Agora são ${s.construtores}.`, 'bom'); } break; }
+  }
+  salvar();
+  renderSheet();
+  atualizarHUD();
+});
+document.addEventListener('input', e => {
+  if (e.target.id !== 'imp') return;
+  s.imposto = Number(e.target.value) / 100;
+  const pen = Math.max(0, (s.imposto - 0.10) * 150);
+  $('#imp-v').textContent = Math.round(s.imposto * 100) + '%';
+  $('#imp-e').textContent = pen ? `Felicidade −${Math.round(pen)}` : 'Até 10% não afeta a Felicidade';
+});
+document.addEventListener('change', e => { if (e.target.id === 'imp') salvar(); });
+$('#sheet').addEventListener('pointerdown', () => { ui.pressionando = true; });
+window.addEventListener('pointerup', () => { setTimeout(() => { ui.pressionando = false; }, 50); });
+window.addEventListener('beforeinstallprompt', e => { e.preventDefault(); ui.installEvt = e; });
+window.addEventListener('resize', () => { resize(); limitarCam(); });
+document.addEventListener('visibilitychange', () => { if (document.hidden) salvar(); else { last = performance.now(); } });
+
+// ---------- laço principal ----------
+let last = performance.now(), acc = 0, ultHUD = 0, ultSave = 0, ultSheet = 0;
+function frame(now) {
+  const real = Math.min(250, now - last); last = now;
+  const g = real * s.speed;
+  s.clock += g; acc += g;
+  let passos = 0;
+  while (acc >= 1000 && passos < 120) { sim(1); acc -= 1000; passos++; }
+  if (passos >= 120) acc = 0;
+  render(now);
+  if (now - ultHUD > 250) { atualizarHUD(); ultHUD = now; }
+  if (now - ultSheet > 1000 && ui.sheet && ui.sheet !== 'construir' && !ui.pressionando && document.activeElement?.id !== 'imp') { renderSheet(); ultSheet = now; }
+  if (now - ultSave > 5000) { salvar(); ultSave = now; }
+  requestAnimationFrame(frame);
+}
+
+async function iniciar() {
+  resize();
+  await carregarAssets();
+  carregar();
+  sim(0.01);
+  cam.z = clamp(W / (9 * TW), 0.6, 1.3);
+  centrar(15, 15);
+  atualizarHUD();
+  $('#loading').remove();
+  requestAnimationFrame(t => { last = t; frame(t); });
+  try { if ('serviceWorker' in navigator && location.protocol.startsWith('http')) navigator.serviceWorker.register('./sw.js').catch(() => {}); } catch (e) { /* sem SW */ }
+}
+iniciar();

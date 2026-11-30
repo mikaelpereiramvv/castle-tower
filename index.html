@@ -1,0 +1,49 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+  <meta charset="utf-8">
+  <title>Porto do Farol</title>
+  <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover">
+  <meta name="theme-color" content="#1c2b4a">
+  <meta name="description" content="Construa e governe uma vila portuária em pixel art.">
+  <meta name="apple-mobile-web-app-capable" content="yes">
+  <meta name="mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+  <meta name="apple-mobile-web-app-title" content="Porto do Farol">
+  <link rel="manifest" href="manifest.webmanifest">
+  <link rel="icon" href="icons/icon-192.png">
+  <link rel="apple-touch-icon" href="icons/icon-192.png">
+  <link rel="stylesheet" href="style.css">
+</head>
+<body>
+  <canvas id="c"></canvas>
+
+  <div id="top"></div>
+  <div id="inds"></div>
+  <div id="toasts"></div>
+
+  <div id="placebar" hidden>
+    <div id="placeinfo"></div>
+    <button class="btn vermelho" data-action="place-cancel" aria-label="Cancelar">✕</button>
+    <button class="btn verde" id="place-ok" data-action="place-ok" aria-label="Construir aqui">✓</button>
+  </div>
+
+  <nav id="nav">
+    <button data-action="construir"><span>🔨</span>Construir</button>
+    <button data-action="cidade"><span>🏛️</span>Cidade</button>
+    <button data-action="ranking"><span>🏆</span>Ranking</button>
+    <button data-action="loja"><span>💎</span>Loja</button>
+  </nav>
+
+  <div id="sheet" hidden>
+    <div class="sheet-inner">
+      <button class="fechar" data-action="close" aria-label="Fechar">✕</button>
+      <div id="sheet-body"></div>
+    </div>
+  </div>
+
+  <div id="loading"><div>🗼</div><b>Porto do Farol</b><small>Carregando a vila…</small></div>
+
+  <script type="module" src="js/game.js"></script>
+</body>
+</html>
