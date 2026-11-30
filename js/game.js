@@ -148,11 +148,45 @@ function progressoOffline() {
     if (fora > 60000) setTimeout(() => toast(`Bem-vindo de volta! Você ficou fora ${fmtTempo(fora / 1000)}. Toque nos prédios para coletar.`, 'bom'), 600);
   }
 }
+// ---------- créditos do servidor (presentes e navios) ----------
+// Cada presente/navio resgatado fica anotado neste aparelho até a vila salva já contê-lo.
+// Assim, se a vila for trocada pela cópia da nuvem logo depois, as gemas não somem.
+const CRED_KEY = 'portoDoFarol.creditos';
+const DISPOSITIVO = (() => {
+  try {
+    let d = localStorage.getItem('portoDoFarol.dispositivo');
+    if (!d) { d = Math.random().toString(36).slice(2) + Date.now().toString(36); localStorage.setItem('portoDoFarol.dispositivo', d); }
+    return d;
+  } catch (e) { return 'desconhecido'; }
+})();
+function lerCreditos() { try { return JSON.parse(localStorage.getItem(CRED_KEY) || '[]'); } catch (e) { return []; } }
+function gravarCreditos(l) { try { localStorage.setItem(CRED_KEY, JSON.stringify(l.filter(c => Date.now() - c.t < 30 * 86400e3).slice(-200))); } catch (e) { /* ignora */ } }
+function aplicarCreditos(alvo = ui.minha || s) {
+  if (!alvo || !alvo.rec) return false;
+  if (!Array.isArray(alvo.creditos)) alvo.creditos = [];
+  let mudou = false;
+  for (const c of lerCreditos()) {
+    if (alvo.creditos.includes(c.chave)) continue;
+    alvo.rec[c.rec] = (alvo.rec[c.rec] || 0) + c.qtd;
+    alvo.creditos.push(c.chave);
+    mudou = true;
+  }
+  if (alvo.creditos.length > 300) alvo.creditos = alvo.creditos.slice(-300);
+  return mudou;
+}
+function registrarCreditos(novos) {
+  const l = lerCreditos();
+  for (const n of novos) if (!l.some(x => x.chave === n.chave)) l.push({ ...n, t: Date.now() });
+  gravarCreditos(l);
+  return aplicarCreditos();
+}
+
 function carregar() {
   try {
     const raw = localStorage.getItem(SAVE_KEY);
     if (raw) {
       s = JSON.parse(raw);
+      aplicarCreditos(s);
       progressoOffline();
       return;
     }
@@ -1328,10 +1362,11 @@ async function checarPresentes() {
   try {
     const lista = await on.resgatarPresentes();
     if (!lista.length) return;
-    const alvo = ui.minha || s;
     let total = 0;
-    for (const p of lista) { alvo.rec.gemas = (alvo.rec.gemas || 0) + p.gemas; total += p.gemas; }
+    for (const p of lista) total += p.gemas;
+    registrarCreditos(lista.map(p => ({ chave: 'p:' + p.id, rec: 'gemas', qtd: p.gemas })));
     salvar();
+    atualizarHUD();
     sincronizar();
     const fundador = lista.find(p => p.tipo === 'fundador');
     mostrarPremio(
@@ -1373,16 +1408,15 @@ async function checarNavios() {
   if (!on.logado()) return;
   try {
     const chegaram = await on.receber();
-    const alvo = ui.minha || s;
+    registrarCreditos(chegaram.map(e => ({ chave: 'n:' + e.id, rec: e.recurso, qtd: e.qtd })));
     for (const e of chegaram) {
-      alvo.rec[e.recurso] = (alvo.rec[e.recurso] || 0) + e.qtd;
       toast(`⛵ Navio de ${e.nomeDe} chegou: +${e.qtd} ${EMOJI[e.recurso]}!`, 'bom');
     }
     if (chegaram.length) salvar();
   } catch (e) { console.warn(e); }
 }
 function linhaNuvem() {
-  const estado = JSON.parse(JSON.stringify({ ...s, lastReal: Date.now() }, (k, v) => (k === '_r' ? undefined : v)));
+  const estado = JSON.parse(JSON.stringify({ ...s, lastReal: Date.now(), dispositivo: DISPOSITIVO }, (k, v) => (k === '_r' ? undefined : v)));
   const m = metricas(IND.map(([k]) => s.ind[k]), s.pop, st.rendaMin || 0);
   return {
     nome: (s.nome || 'Porto do Farol').slice(0, 24), apelido: (s.apelido || 'Intendente').slice(0, 20), estado,
@@ -1536,6 +1570,7 @@ async function carregarDaConta(extra) {
   const c = await on.minhaCidade();
   if (c && c.estado) {
     s = c.estado;
+    aplicarCreditos(s);
     progressoOffline();
     sim(0.001);
   }
@@ -1569,8 +1604,10 @@ async function puxarNuvem() {
   const base = ui.ocultoEm || s.lastReal || 0;
   try {
     const c = await on.minhaCidade();
-    if (c && c.estado && (c.estado.lastReal || 0) > base + 5000) {
+    // só puxa se quem salvou foi OUTRO aparelho (a cópia deste aparelho nunca é mais nova que a local)
+    if (c && c.estado && c.estado.dispositivo !== DISPOSITIVO && (c.estado.lastReal || 0) > base + 5000) {
       s = c.estado; s.nome = c.nome; s.apelido = c.apelido;
+      aplicarCreditos(s);
       progressoOffline(); sim(0.001); salvar(); atualizarHUD();
       toast('☁️ Carreguei o progresso mais recente do seu outro aparelho.', 'bom');
     }
@@ -1581,8 +1618,9 @@ async function iniciarOnline() {
   if (on.logado()) {
     try {
       const c = await on.minhaCidade();
-      if (c && c.estado && (c.estado.lastReal || 0) > (s.lastReal || 0) + 10000) {
+      if (c && c.estado && c.estado.dispositivo !== DISPOSITIVO && (c.estado.lastReal || 0) > (s.lastReal || 0) + 10000) {
         s = c.estado;
+        aplicarCreditos(s);
         progressoOffline();
         sim(0.001);
         toast('☁️ Cidade carregada da nuvem.', 'bom');
@@ -1710,7 +1748,8 @@ window.addEventListener('beforeinstallprompt', e => { e.preventDefault(); ui.ins
 window.addEventListener('appinstalled', () => { $('#instalar').hidden = true; });
 window.addEventListener('resize', () => { resize(); limitarCam(); });
 document.addEventListener('visibilitychange', () => {
-  if (document.hidden) { salvar(); ui.ocultoEm = s.lastReal; sincronizar(); } else { last = performance.now(); puxarNuvem(); checarNavios(); checarPresentes(); }
+  if (document.hidden) { salvar(); ui.ocultoEm = s.lastReal; sincronizar(); }
+  else { last = performance.now(); puxarNuvem().finally(() => { checarNavios(); checarPresentes(); }); }
 });
 
 // ---------- laço principal ----------
