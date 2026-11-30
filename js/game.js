@@ -62,11 +62,11 @@ for (const t in B) {
   const d = B[t];
   for (const n of (d.imgs || [d.img])) if (n) TAM[n] = d.size;
 }
-TAM.obra = 2;
+TAM.obra = 2; TAM.placa_terreno = 2; TAM.nevoa_1 = 2; TAM.nevoa_2 = 2;
 // ajuste fino de cada arte: largura relativa ao terreno e quanto ela "afunda" no chão
 const ESC = { lampiao: 0.75, arvore: 0.8, farol: 1.15 };
 const DESCE = { cais_pesca: 0.1, lampiao: 0.02 };
-const ASSETS = ['tile_neve', 'tile_agua', 'tile_cais', 'tile_pedra', 'obra', ...Object.keys(TAM), ...Object.values(ICON_ASSET)];
+const ASSETS = ['tile_neve', 'tile_agua', 'tile_cais', 'tile_pedra', 'obra', 'placa_terreno', 'nevoa_1', 'nevoa_2', 'cadeado', ...Object.keys(TAM), ...Object.values(ICON_ASSET)];
 
 function processar(im, nome) {
   const c = document.createElement('canvas');
@@ -487,6 +487,7 @@ function poly(pts, cor, stroke) {
 function losango(x, y, n = 1) {
   return [iso(x, y), iso(x + n, y), iso(x + n, y + n), iso(x, y + n)];
 }
+const FONTE = '"Jersey 15", system-ui, sans-serif';
 const lerp = (a, b, f) => [a[0] + (b[0] - a[0]) * f, a[1] + (b[1] - a[1]) * f];
 
 const neve = Array.from({ length: 70 }, () => ({ x: Math.random(), y: Math.random(), v: 0.02 + Math.random() * 0.04, r: 1 + Math.random() * 1.6, f: Math.random() * 6 }));
@@ -533,6 +534,35 @@ function montarChao() {
     if (!terra(x + 1, y)) { const b = pts[2], r = pts[1]; poly([b, r, [r[0], r[1] + h], [b[0], b[1] + h]], '#9ea9cb'); }
   }
   ctx = real;
+}
+// nuvens de névoa sobre os terrenos ainda não explorados
+const NUVENS = {};
+function nuvensDoLote(l) {
+  if (NUVENS[l.id]) return NUVENS[l.id];
+  const lista = [];
+  let i = 0;
+  for (let y = l.y0; y <= l.y1; y += 2) for (let x = l.x0; x <= l.x1; x += 2) {
+    if (!terra(x, y)) continue;
+    const jx = ((x * 37 + y * 17) % 7) / 10 - 0.3, jy = ((x * 13 + y * 29) % 7) / 10 - 0.3;
+    lista.push({ x: Math.min(x + 1 + jx, l.x1 + 0.6), y: Math.min(y + 1 + jy, l.y1 + 0.6), img: i++ % 2 ? 'nevoa_2' : 'nevoa_1', f: (x * 7 + y * 3) % 10 });
+  }
+  lista.sort((a, b) => a.x + a.y - (b.x + b.y));
+  return (NUVENS[l.id] = lista);
+}
+function desenharNevoa(t) {
+  if (!A.nevoa_1) return;
+  for (const l of LOTES) {
+    const est = s.lotes[l.id];
+    if (est && est.estado === 'aberto') continue;
+    ctx.globalAlpha = est && est.estado === 'obra' ? 0.55 : 0.97;
+    for (const n of nuvensDoLote(l)) {
+      const img = A[n.img], w = TW * 2.4, h = w * img.height / img.width;
+      const [cx, cy] = iso(n.x, n.y);
+      const dx = Math.sin(t / 2600 + n.f) * 4, dy = Math.cos(t / 3100 + n.f) * 2;
+      ctx.drawImage(img, cx - w / 2 + dx, cy - h * 0.7 + dy, w, h);
+    }
+  }
+  ctx.globalAlpha = 1;
 }
 function desenharTiles(t) {
   montarChao();
@@ -663,6 +693,7 @@ function render(t) {
   ctx.clearRect(0, 0, cv.width, cv.height);
   ctx.setTransform(dpr * cam.z, 0, 0, dpr * cam.z, dpr * cam.x, dpr * cam.y);
   desenharTiles(t);
+  desenharNevoa(t);
 
   // prédios em ordem de profundidade
   const lista = s.predios.map(p => ({ p, k: p.x + p.y + def(p).size * 2 }));
@@ -716,6 +747,29 @@ function render(t) {
   }
   for (const { l, est, wx, wy } of placas) {
     const [sx, sy] = paraTela(wx, wy);
+    const img = A.placa_terreno;
+    if (img) {
+      const w = clamp(200 * cam.z, 112, 178), h = w * img.height / img.width, x0 = sx - w / 2, y0 = sy - h * 0.7;
+      const k = w / 178;
+      ctx.drawImage(img, x0, y0, w, h);
+      const by = y0 + h * 0.367, bw = w * 0.86;
+      ctx.fillStyle = '#3b2415';
+      if (est && est.estado === 'obra') {
+        ctx.font = `${Math.round(15 * k)}px ${FONTE}`;
+        ctx.fillText(l.nome, sx, by - 7 * k, bw);
+        ctx.fillText('⏳ ' + fmtTempo((est.fim - s.clock) / 1000), sx, by + 8 * k, bw);
+      } else {
+        let fs = Math.round(20 * k);
+        ctx.font = `${fs}px ${FONTE}`;
+        while (ctx.measureText(l.nome).width > bw - 22 * k && fs > 11) ctx.font = `${--fs}px ${FONTE}`;
+        const tw = ctx.measureText(l.nome).width, cad = A.cadeado, cw = 12 * k;
+        const ix = sx - (tw + cw + 5 * k) / 2;
+        if (cad) ctx.drawImage(cad, ix, by - cw * 0.85, cw, cw * cad.height / cad.width);
+        ctx.fillText(l.nome, ix + cw + 5 * k + tw / 2, by + 1);
+      }
+      hits.push({ x: x0, y: y0, w, h, fn: () => abrirSheet('lote', l.id) });
+      continue;
+    }
     ctx.font = 'bold 12px system-ui, sans-serif';
     const txt = est && est.estado === 'obra' ? `${l.nome} · ⏳ ${fmtTempo((est.fim - s.clock) / 1000)}` : `🔒 ${l.nome}`;
     const w = ctx.measureText(txt).width + 18;
@@ -1402,6 +1456,7 @@ function frame(now) {
 async function iniciar() {
   resize();
   await carregarAssets();
+  try { await Promise.race([document.fonts.load(`20px ${FONTE}`), new Promise(r => setTimeout(r, 1500))]); } catch (e) { /* segue com a fonte do sistema */ }
   carregar();
   sim(0.01);
   cam.z = clamp(W / (9 * TW), 0.6, 1.3);

@@ -13,6 +13,7 @@
   <link rel="manifest" href="manifest.webmanifest">
   <link rel="icon" href="icons/icon-192.png">
   <link rel="apple-touch-icon" href="icons/icon-192.png">
+  <link rel="preload" href="fonts/jersey-15-latin-400-normal.woff2" as="font" type="font/woff2" crossorigin>
   <link rel="stylesheet" href="style.css">
 </head>
 <body>
@@ -29,10 +30,10 @@
   </div>
 
   <nav id="nav">
-    <button data-action="construir"><span>🔨</span>Construir</button>
-    <button data-action="cidade"><span>🏛️</span>Cidade</button>
-    <button data-action="ranking"><span>🏆</span>Ranking</button>
-    <button data-action="loja"><span>💎</span>Loja</button>
+    <button data-action="construir"><img src="assets/icone_construir.png" alt="">Construir</button>
+    <button data-action="cidade"><img src="assets/icone_cidade.png" alt="">Cidade</button>
+    <button data-action="ranking"><img src="assets/icone_ranking.png" alt="">Ranking</button>
+    <button data-action="loja"><img src="assets/icone_loja.png" alt="">Loja</button>
   </nav>
 
   <div id="sheet" hidden>
@@ -50,7 +51,7 @@
 
   <div id="entrada" hidden>
     <div class="caixa">
-      <div class="farol">🗼</div>
+      <img class="farol-img" src="assets/farol.png" alt="">
       <h2>Funde sua cidade</h2>
       <p class="sub">Dê um nome ao seu porto. Ele vai aparecer no ranking e outros jogadores poderão visitá-lo e mandar navios.</p>
       <label>Nome da cidade<input id="in-cidade" maxlength="24" autocomplete="off" placeholder="Ex.: Porto da Neblina"></label>
