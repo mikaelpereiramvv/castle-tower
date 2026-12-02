@@ -3,20 +3,35 @@
 
 export const TW = 64;   // largura do losango do tile (px de mundo)
 export const TH = 32;   // altura do losango do tile
-export const MAP = 24;  // mapa 24x24 tiles
+export const MAP = 30;  // mapa 30x30 tiles (ilha principal + ilhas para expandir)
 
 export const ILHA = { min: 4, max: 19 };                      // terra firme
 export const AREA_INICIAL = { x0: 9, y0: 9, x1: 19, y1: 19 }; // começa liberada
 
 // Terrenos para expandir (custo cresce 1,8x a cada lote comprado)
+// Os 3 primeiros ficam na ilha principal (custo 1000 x 1,8^k, 1 por nível da Prefeitura).
+// Os demais são ILHAS novas, separadas por um canal de água (assim a costa antiga continua costa):
+//   ilha: true -> o próprio lote é terra firme · custo/tempo fixos · req: exigências mínimas
 export const LOTES = [
   { id: 'oeste', nome: 'Falésias do Oeste', x0: 4, y0: 9, x1: 8, y1: 19 },
   { id: 'leste', nome: 'Platô dos Canhões', x0: 9, y0: 4, x1: 19, y1: 8 },
   { id: 'corvos', nome: 'Enseada dos Corvos', x0: 4, y0: 4, x1: 8, y1: 8 },
+  { id: 'baia', nome: 'Baía dos Navios', ilha: true, x0: 22, y0: 9, x1: 27, y1: 19,
+    custo: { moedas: 2500, madeira: 300 }, tempo: 1800, req: { pf: 2, pop: 30 }, dica: 'Costa aberta: bom lugar para a Bateria de Canhões.' },
+  { id: 'sal', nome: 'Ilhota do Sal', ilha: true, x0: 9, y0: 22, x1: 19, y1: 26,
+    custo: { moedas: 3000, madeira: 350 }, tempo: 2400, req: { pf: 2, pop: 40 }, dica: 'Ilha comprida, boa para indústria e alambiques.' },
+  { id: 'boemia', nome: 'Bairro da Boêmia', ilha: true, x0: 22, y0: 22, x1: 27, y1: 27,
+    custo: { moedas: 6000, madeira: 600 }, tempo: 3600, req: { pf: 3, pop: 60 }, dica: 'Afastado das casas: ideal para a vida noturna.' },
+  { id: 'gaivotas', nome: 'Cabo das Gaivotas', ilha: true, x0: 22, y0: 3, x1: 27, y1: 7,
+    custo: { moedas: 8000, madeira: 800 }, tempo: 5400, req: { pf: 3, pop: 80 }, dica: 'Ponta mais distante do arquipélago.' },
 ];
 
+// Prédios de lazer (o Alambique aumenta o lucro deles)
+export const LAZER = ['taverna', 'casa_de_jogos', 'casa_de_shows', 'bar_velho'];
+
 // Ordem do menu de construção
-export const MENU = ['casebre', 'cais', 'serraria', 'feira', 'moinho', 'estaleiro', 'taverna', 'clinica', 'guarda', 'igreja', 'pista', 'farol',
+export const MENU = ['casebre', 'cais', 'serraria', 'feira', 'moinho', 'estaleiro', 'taverna', 'bar_velho', 'clinica', 'guarda', 'igreja', 'pista', 'farol',
+  'fronteira', 'prisao', 'termas', 'alambique', 'casa_de_jogos', 'teatro', 'casa_de_shows', 'bateria_de_canhoes',
   'arvore', 'lampiao', 'calcada', 'barris', 'corvo', 'boneco', 'natal', 'criancas', 'chafariz'];
 
 // max: quantidade permitida por nível da Prefeitura [PF1, PF2, PF3]
@@ -68,7 +83,7 @@ export const B = {
     resumo: 'Saúde em raio de 6 · custa 2 moedas/min', desc: 'Protege a saúde das casas ao redor (raio 6). Evita epidemias.',
   },
   guarda: {
-    nome: 'Torre da guarda', size: 2, emoji: '🛡️', img: 'guarda', cobre: 'seguranca', raio: 6, manut: 2,
+    nome: 'Torre da guarda', size: 2, emoji: '🛡️', img: 'guarda', cobre: 'seguranca', raio: 6, manut: 2, defesa: 1,
     parede: '#9aa3b5', lado: '#727b90', telhado: '#2e3a5c', altura: 34,
     custo: { moedas: 500, madeira: 60 }, tempo: 600, jobs: 5, unlock: 2, max: [0, 1, 2],
     resumo: 'Segurança em raio de 6 · custa 2 moedas/min', desc: 'Protege as casas ao redor (raio 6) contra roubos.',
@@ -102,6 +117,63 @@ export const B = {
     parede: '#f2f4fb', lado: '#c9cfe6', telhado: '#c0473f', farol: true, altura: 64,
     custo: { moedas: 2500, madeira: 100 }, tempo: 7200, jobs: 4, fel: 6, unlock: 3, max: [0, 0, 1],
     resumo: '+Felicidade · marco da cidade', desc: 'O orgulho do porto. Atrai visitantes e anima a cidade. Precisa ficar na costa.',
+  },
+  // ---------- expansão: fronteira, lazer, ordem e defesa ----------
+  // campos novos: saude (+/− no indicador) · consome: {recurso: por minuto} (para sem estoque) · lazer
+  // defesa (contra piratas) · contem (fração das brigas que a prisão segura) · precisaSeg (pune se não houver guarda perto)
+  bar_velho: {
+    nome: 'Bar Velho', size: 2, emoji: '🍻', img: 'bar_velho',
+    parede: '#b58560', lado: '#8a6246', telhado: '#7a6a5a', altura: 22,
+    custo: { moedas: 150, madeira: 20 }, tempo: 120, jobs: 3, prod: { moedas: 5 }, fel: 4, seg: -2, saude: -1, unlock: 1, max: [1, 2, 3],
+    resumo: '+5 moedas/min · +Felicidade · −Segurança e Saúde leve', desc: 'Lazer barato e popular: alegria rápida, um pouco de dinheiro e algumas brigas.',
+  },
+  fronteira: {
+    nome: 'Guarita de Fronteira', size: 2, emoji: '🛂', img: 'fronteira', agua: true, manut: 1,
+    parede: '#9aa3b5', lado: '#727b90', telhado: '#2e3a5c', altura: 26,
+    custo: { moedas: 400, madeira: 80 }, tempo: 900, jobs: 3, seg: 2, unlock: 2, max: [0, 1, 1],
+    resumo: 'Controla imigrantes · precisa de água', desc: 'Decide quem desembarca: aceitar todos, triagem com quarentena (Clínica + Guarda) ou recusar.',
+  },
+  prisao: {
+    nome: 'Prisão', size: 2, emoji: '⛓️', img: 'prisao', manut: 3, contem: 0.5,
+    parede: '#6f6a66', lado: '#4f4b48', telhado: '#2e2a28', altura: 32,
+    custo: { moedas: 1200, madeira: 200 }, tempo: 2400, jobs: 5, seg: 8, unlock: 2, max: [0, 1, 1],
+    resumo: '+Segurança · segura metade das brigas do lazer', desc: 'Mantém a ordem: aumenta a Segurança e reduz pela metade o efeito negativo das áreas boêmias.',
+  },
+  termas: {
+    nome: 'Casa de Banhos', size: 2, emoji: '♨️', img: 'termas', consome: { madeira: 3 },
+    parede: '#d8b98a', lado: '#a98a5c', telhado: '#5b3b2a', altura: 28,
+    custo: { moedas: 800, madeira: 100 }, tempo: 1800, jobs: 4, fel: 5, saude: 8, unlock: 2, max: [0, 1, 2],
+    resumo: '+Saúde e Felicidade · queima 3 madeira/min', desc: 'Banhos quentes no inverno. Só funciona enquanto houver madeira para aquecer a água.',
+  },
+  alambique: {
+    nome: 'Alambique', size: 2, emoji: '🥃', img: 'alambique', alambique: true,
+    parede: '#b58560', lado: '#8a6246', telhado: '#5b3b2a', altura: 28,
+    custo: { moedas: 700, madeira: 120 }, tempo: 1800, jobs: 5, prod: { moedas: 6 }, poluicao: 2, unlock: 2, max: [0, 1, 1],
+    resumo: 'Lazer rende +30% · −Saúde sem Clínica', desc: 'Destila bebidas para tavernas e casas de lazer (+30% de lucro). Sem uma Clínica, a bebedeira derruba a Saúde.',
+  },
+  casa_de_jogos: {
+    nome: 'Casa de Jogos', size: 2, emoji: '🎲', img: 'casa_de_jogos',
+    parede: '#8a6246', lado: '#6b4a33', telhado: '#3b2415', altura: 30,
+    custo: { moedas: 900, madeira: 120 }, tempo: 1800, jobs: 6, prod: { moedas: 25 }, fel: 6, seg: -6, unlock: 2, max: [0, 1, 2],
+    resumo: '+25 moedas/min · +Felicidade · −Segurança', desc: 'Muito dinheiro e diversão, mas atrai trapaceiros: reduz bastante a Segurança.',
+  },
+  teatro: {
+    nome: 'Teatro Colonial', size: 2, emoji: '🎭', img: 'teatro', manut: 5,
+    parede: '#e9e4d8', lado: '#bfb8a8', telhado: '#a8473c', altura: 36,
+    custo: { moedas: 2500, madeira: 300 }, tempo: 5400, jobs: 6, fel: 12, unlock: 3, max: [0, 0, 1],
+    resumo: '+Felicidade alta sem −Segurança · custa 5 moedas/min', desc: 'Cultura para a vila: grande alegria sem confusão. Caro para construir e manter.',
+  },
+  casa_de_shows: {
+    nome: 'Casa de Shows', size: 2, emoji: '🎻', img: 'casa_de_shows', precisaSeg: true,
+    parede: '#8a6246', lado: '#6b4a33', telhado: '#3b2415', altura: 30,
+    custo: { moedas: 1500, madeira: 200 }, tempo: 2700, jobs: 8, prod: { moedas: 30 }, fel: 10, seg: -8, unlock: 3, max: [0, 0, 1],
+    resumo: '+30 moedas/min (+50% à noite) · −Segurança', desc: 'Música até de madrugada. Rende mais à noite e precisa de uma Torre da guarda ou Prisão por perto.',
+  },
+  bateria_de_canhoes: {
+    nome: 'Bateria de Canhões', size: 2, emoji: '💣', img: 'bateria_de_canhoes', agua: true, defesa: 3, manut: 3,
+    parede: '#6f6a66', lado: '#4f4b48', telhado: null, altura: 18,
+    custo: { moedas: 1800, madeira: 250 }, tempo: 3600, jobs: 6, seg: 4, unlock: 3, max: [0, 0, 2],
+    resumo: 'Defesa forte contra piratas · precisa de água', desc: 'Canhões na costa: repelem ataques piratas com muito mais chance.',
   },
   arvore: {
     nome: 'Pinheiro', size: 1, emoji: '🌲', img: 'arvore', deco: true, verde: 2,
@@ -179,3 +251,11 @@ export const PACOTES = [
   { nome: 'Baú', gemas: 950, preco: 'R$ 54,90', bonus: '+19%' },
   { nome: 'Cofre', gemas: 2000, preco: 'R$ 109,90', bonus: '+25%' },
 ];
+
+// ---------- eventos marítimos (pop-ups de decisão) ----------
+// prazo: segundos de jogo até a consequência automática, se ninguém decidir
+export const EVENTOS = {
+  pirata: { titulo: 'Piratas à vista!', img: 'navio_pirata', prazo: 180 },
+  imigrantes: { titulo: 'Navio de imigrantes', img: 'navio_imigrantes', prazo: 240 },
+  negreiro: { titulo: 'Um navio negreiro no porto', img: 'navio_negreiro', prazo: 240 },
+};

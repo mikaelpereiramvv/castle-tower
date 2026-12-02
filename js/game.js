@@ -2,7 +2,7 @@
 // Observação: no protótipo a simulação roda no navegador (localStorage).
 // Na versão real, timers e economia vão para o servidor.
 
-import { TW, TH, MAP, ILHA, AREA_INICIAL, LOTES, MENU, B, NPC, PACOTES, MORADORES } from './data.js';
+import { TW, TH, MAP, ILHA, AREA_INICIAL, LOTES, MENU, B, NPC, PACOTES, MORADORES, LAZER, EVENTOS } from './data.js';
 import * as on from './online.js';
 
 const SAVE_KEY = 'portoDoFarol.v1';
@@ -62,11 +62,11 @@ for (const t in B) {
   const d = B[t];
   for (const n of (d.imgs || [d.img])) if (n) TAM[n] = d.size;
 }
-TAM.obra = 2; TAM.placa_terreno = 2; TAM.nevoa_1 = 2; TAM.nevoa_2 = 2;
+TAM.obra = 2; for (const k in EVENTOS) TAM[EVENTOS[k].img] = 3; TAM.placa_terreno = 2; TAM.nevoa_1 = 2; TAM.nevoa_2 = 2;
 // ajuste fino de cada arte: largura relativa ao terreno e quanto ela "afunda" no chão
 const ESC = { lampiao: 0.55, arvore: 0.8, farol: 1.15, guarda: 0.75, arvore_natal: 0.8, boneco_neve: 0.8, corvo_cerca: 0.75 };
 const DESCE = { cais_pesca: 0.1, lampiao: 0.02, calcada: 0.17 };
-const ASSETS = ['tile_neve', 'tile_agua', 'tile_cais', 'tile_pedra', 'obra', 'placa_terreno', 'nevoa_1', 'nevoa_2', 'cadeado', ...Object.keys(TAM), ...Object.values(ICON_ASSET), ...MORADORES.map(m => m.img)];
+const ASSETS = ['pergaminho_selado', 'tile_neve', 'tile_agua', 'tile_cais', 'tile_pedra', 'obra', 'placa_terreno', 'nevoa_1', 'nevoa_2', 'cadeado', ...Object.keys(TAM), ...Object.values(ICON_ASSET), ...MORADORES.map(m => m.img)];
 
 function processar(im, nome) {
   const c = document.createElement('canvas');
@@ -197,7 +197,11 @@ function carregar() {
 }
 
 // ---------- mapa ----------
+const ILHAS = LOTES.filter(l => l.ilha);
 function terra(x, y) {
+  for (const l of ILHAS) {
+    if (x >= l.x0 && x <= l.x1 && y >= l.y0 && y <= l.y1) return !((x === l.x0 || x === l.x1) && (y === l.y0 || y === l.y1));
+  }
   if (x < ILHA.min || y < ILHA.min || x > ILHA.max || y > ILHA.max) return false;
   if ((x === ILHA.min || x === ILHA.max) && (y === ILHA.min || y === ILHA.max)) return false;
   return true;
@@ -285,8 +289,9 @@ function custoAcelerar(restSeg) {
   if (min <= 5) return 0; // últimos 5 minutos são grátis
   return Math.ceil(0.9 * Math.pow(min, 0.75)) + 1;
 }
-function loteCusto() {
-  const k = Object.keys(s.lotes).length;
+function loteCusto(lote) {
+  if (lote && lote.ilha) return { custo: lote.custo, tempo: lote.tempo, k: 0 };
+  const k = Object.keys(s.lotes).filter(id => !(LOTES.find(l => l.id === id) || {}).ilha).length;
   return { custo: { moedas: Math.round(1000 * Math.pow(1.8, k)), madeira: Math.round(80 * Math.pow(1.8, k)) }, tempo: 60 * Math.pow(4, k), k };
 }
 
@@ -391,9 +396,21 @@ function checarObras() {
     }
   }
 }
+// o que falta para poder explorar este lote (null = pode)
+function exigenciaLote(lote) {
+  if (lote.ilha) {
+    const r = lote.req || {};
+    if (r.pf && pf() < r.pf) return `Exige Prefeitura nível ${r.pf}`;
+    if (r.pop && s.pop < r.pop) return `Exige ${r.pop} moradores (você tem ${Math.floor(s.pop)})`;
+    return null;
+  }
+  const { k } = loteCusto(lote);
+  return k >= pf() ? `Exige Prefeitura nível ${k + 1}` : null;
+}
 function explorar(lote) {
-  const { custo, tempo, k } = loteCusto();
-  if (k >= pf()) return toast(`Melhore a Prefeitura para explorar mais terrenos (máx. ${pf()} agora).`, 'erro');
+  const { custo, tempo } = loteCusto(lote);
+  const falta = exigenciaLote(lote);
+  if (falta) return toast(falta, 'erro');
   if (ocupados() >= s.construtores) return toast('Todos os construtores estão ocupados.', 'erro');
   if (!pode(custo)) return toast('Recursos insuficientes.', 'erro');
   pagar(custo);
@@ -426,6 +443,8 @@ function sim(dt) {
     const d = def(p);
     if (d.pop && p.nivel >= 1) { popMax += popDe(p); casas.push(p); totPop += popDe(p); } // casa em reforma segue habitada
     if (p.estado !== 'ok') continue;
+    if (d.consome && Object.keys(d.consome).some(r => (s.rec[r] || 0) <= 0)) { p.parado = true; continue; } // sem lenha, as termas param
+    p.parado = false;
     ativos.push(p);
     jobs += jobsDe(p);
     poll += (d.poluicao || 0) * ef(p.nivel);
@@ -445,10 +464,13 @@ function sim(dt) {
   const mult = occ * (greve ? 0.7 : 1);
 
   let rendaMin = 0;
+  const temAlambique = ativos.some(p => def(p).alambique);
   for (const p of ativos) {
     const pr = prodDe(p);
     if (!pr) continue;
-    const r = pr.v * mult;
+    let r = pr.v * mult;
+    if (LAZER.includes(p.t) && temAlambique) r *= 1.3;
+    if (p.t === 'casa_de_shows' && noite()) r *= 1.5;
     if (pr.k === 'moedas') rendaMin += r;
     p.estoque = Math.min(capDe(p), (p.estoque || 0) + r * dt / 60);
   }
@@ -477,25 +499,154 @@ function sim(dt) {
     return c / totPop;
   };
   const covS = cov('saude'), covG = cov('seguranca');
+  // expansão: termas, alambique, lazer, prisão, casa de shows, acolhidos e consciência moral
+  let saudeB = 0, brigas = 0, ordem = 0, defesa = 0;
+  const temClinica = ativos.some(p => p.t === 'clinica');
+  const vigiado = q => ativos.some(v => (v.t === 'guarda' || v.t === 'prisao') && Math.max(Math.abs(v.x - q.x), Math.abs(v.y - q.y)) <= 6);
+  for (const p of ativos) {
+    const d = def(p);
+    saudeB += (d.saude || 0) * ef(p.nivel);
+    if (d.alambique) saudeB -= temClinica ? 2 : 6;
+    if (d.contem) ordem = Math.max(ordem, d.contem);
+    defesa += (d.defesa || 0) * p.nivel;
+    if ((d.seg || 0) < 0) brigas += -d.seg * (d.precisaSeg && !vigiado(p) ? 1.5 : 1);
+    if (d.consome) for (const r in d.consome) s.rec[r] = Math.max(0, (s.rec[r] || 0) - d.consome[r] * dt / 60);
+  }
+  segB += brigas - brigas * (1 - ordem); // as brigas já estavam em segB: a prisão devolve a parte que segura
+  if (ativos.some(p => p.t === 'casa_de_shows' && !vigiado(p))) segB -= 4;
+  if ((s.acolhidos || 0) > 0) s.acolhidos = Math.max(0, s.acolhidos - dt / 120);
+  const lotado = s.pop > popMax + 0.5;
   const I = s.ind, alvo = {};
   alvo.ambiente = clamp(70 - poll * 3 + Math.min(25, verde), 0, 100);
-  alvo.saude = clamp(45 + 45 * covS - Math.max(0, poll - 6) * 1.5 + (fome ? -30 : 5), 0, 100);
+  alvo.saude = clamp(45 + 45 * covS - Math.max(0, poll - 6) * 1.5 + (fome ? -30 : 5) + saudeB, 0, 100);
   alvo.seguranca = clamp(45 + 45 * covG - 60 * unemp + Math.min(10, segB), 0, 100);
   alvo.economia = clamp(15 + 55 * occ + Math.min(30, rendaMin / 3), 0, 100);
   alvo.felicidade = clamp(0.25 * (I.saude + I.seguranca + I.ambiente + I.economia) + felB + Math.min(10, deco)
-    - Math.max(0, (s.imposto - 0.10) * 150) - (fome ? 15 : 0), 0, 100);
+    - Math.max(0, (s.imposto - 0.10) * 150) - (fome ? 15 : 0) + Math.min(10, s.moral || 0) - (lotado ? 4 : 0), 0, 100);
   const k = Math.min(1, 0.03 * dt);
   for (const i in alvo) I[i] += (alvo[i] - I[i]) * k;
 
   const atr = clamp((I.felicidade + I.saude + (1 - unemp) * 100) / 150, 0, 1.5);
   if (s.pop < popMax) s.pop += (popMax - s.pop) * Math.min(1, 0.01 * atr * dt);
   if (I.felicidade < 30) s.pop -= s.pop * 0.0008 * dt;
-  s.pop = clamp(s.pop, 0, popMax);
+  s.pop = clamp(s.pop, 0, popMax + Math.ceil(s.acolhidos || 0)); // acolhidos ficam até achar casa
+  st.defesa = defesa;
 
-  st = { popMax, jobs, workers, occ, employed, unemp, rendaMin, impMin, consumo, fome, manut, alvo, covS, covG, poll, greve, mult };
+  st = { popMax, jobs, workers, occ, employed, unemp, rendaMin, impMin, consumo, fome, manut, alvo, covS, covG, poll, greve, mult, defesa, saudeB };
+  tickEventos();
 
   if (s.clock >= s.proxCrise) { s.proxCrise = s.clock + 90000; crises(); }
 }
+// ---------- eventos marítimos (piratas, imigrantes, navio negreiro) ----------
+const noite = () => { const h = new Date().getHours(); return h >= 18 || h < 6; };
+const tem = t => s.predios.some(p => p.t === t && p.estado === 'ok');
+function tickEventos() {
+  if (!ui.pronto || ui.visita) return;
+  const e = s.evento;
+  if (e) {
+    // política automática da Guarita para imigrantes
+    if (e.tipo === 'imigrantes' && tem('fronteira') && s.politica && s.politica !== 'perguntar' && !e.auto) {
+      e.auto = true;
+      const op = s.politica === 'triagem' && !(tem('clinica') && tem('guarda')) ? 'aceitar' : s.politica;
+      return decidirEvento(op, true);
+    }
+    if (s.clock >= e.fim) decidirEvento('prazo');
+    return;
+  }
+  if (!s.proxEvento) s.proxEvento = s.clock + 6 * 60000;
+  if (s.clock < s.proxEvento || pf() < 2) return;
+  s.proxEvento = s.clock + (8 + Math.random() * 6) * 60000;
+  const r = Math.random(), segBaixa = s.ind.seguranca < 50;
+  const tipo = r < (segBaixa ? 0.5 : 0.3) ? 'pirata'
+    : r < 0.85 || (s.negreiroVisto && s.clock - s.negreiroVisto < 60 * 60000) ? 'imigrantes' : 'negreiro';
+  const n = tipo === 'pirata' ? 0 : tipo === 'negreiro' ? 10 + Math.floor(Math.random() * 8) : 6 + Math.floor(Math.random() * 10);
+  s.evento = { tipo, n, ini: s.clock, fim: s.clock + EVENTOS[tipo].prazo * 1000 };
+  if (tipo === 'negreiro') s.negreiroVisto = s.clock;
+  salvar();
+  mostrarEvento();
+}
+function opcoesEvento(e) {
+  const d = st.defesa || 0, triagem = tem('fronteira') && tem('clinica') && tem('guarda');
+  const chance = Math.round(clamp(0.25 * d + s.ind.seguranca / 250, 0, 0.95) * 100);
+  const trib = Math.max(100, Math.round(s.rec.moedas * 0.2));
+  if (e.tipo === 'pirata') return {
+    texto: `Um navio pirata cerca o porto e exige um tributo. Se ninguém agir em ${fmtTempo((e.fim - s.clock) / 1000)}, eles desembarcam para saquear.`,
+    ops: [
+      ['repelir', `⚔️ Repelir (${chance}% de chance)`, d ? 'Guardas e canhões defendem o porto. Vitória rende o butim.' : 'Sem Torre da guarda ou Bateria de Canhões, não há como lutar.', !d],
+      ['tributo', `💰 Pagar tributo (${fmt(trib)} moedas)`, 'Eles vão embora sem violência.', false],
+      ['mercado', '🏴‍☠️ Mercado negro', `+${fmt(400 * pf())} moedas, mas a Segurança cai muito e eles voltam mais cedo.`, false],
+    ] };
+  if (e.tipo === 'imigrantes') return {
+    texto: `${e.n} imigrantes pedem para desembarcar. Mão de obra é bem-vinda, mas no inverno podem trazer doenças.${tem('fronteira') ? '' : ' Construa a Guarita de Fronteira para fazer triagem e definir uma política automática.'}`,
+    ops: [
+      ['aceitar', '🤝 Aceitar todos', `+${e.n} moradores agora. Risco de doença (−Saúde).`, false],
+      ['triagem', '🩺 Triagem e quarentena (100 moedas)', triagem ? `+${e.n} moradores, sem risco de doença.` : 'Exige Guarita de Fronteira, Clínica e Torre da guarda.', !triagem],
+      ['recusar', '🚫 Recusar', 'O navio segue viagem.', false],
+    ] };
+  return {
+    texto: `Um navio negreiro, com ${e.n} pessoas escravizadas no porão, pede para atracar. O tráfico de pessoas é um crime contra a humanidade. O que a vila faz?`,
+    ops: [
+      ['libertar', '⛓️‍💥 Apreender o navio e libertar os cativos', `+${e.n} moradores livres de uma vez: vão precisar de casa e comida, mas a vila ganha força moral (+Felicidade permanente).`, false],
+      ['recusar', '🚫 Recusar a atracação', 'O navio é expulso do porto e segue viagem.', false],
+    ] };
+}
+function mostrarEvento() {
+  const e = s.evento;
+  if (!e || ui.visita) return;
+  const { texto, ops } = opcoesEvento(e);
+  $('#evento-titulo').textContent = EVENTOS[e.tipo].titulo;
+  $('#evento-texto').textContent = texto;
+  $('#evento-navio').src = 'assets/' + EVENTOS[e.tipo].img + '.png';
+  $('#evento-ops').innerHTML = ops.map(([id, rot, sub, off]) =>
+    `<button class="btn ${id === 'recusar' || id === 'tributo' ? 'azul' : id === 'mercado' ? 'vermelho' : 'verde'}" data-action="evento" data-op="${id}" ${off ? 'disabled' : ''}>${rot}<small>${sub}</small></button>`).join('');
+  $('#evento').hidden = false;
+}
+function acolher(n) {
+  s.acolhidos = (s.acolhidos || 0) + n;
+  s.pop += n;
+}
+function decidirEvento(op, auto = false) {
+  const e = s.evento;
+  if (!e) return;
+  const I = s.ind, msg = [];
+  if (e.tipo === 'pirata') {
+    if (op === 'repelir') {
+      const ok = Math.random() < clamp(0.25 * (st.defesa || 0) + I.seguranca / 250, 0, 0.95);
+      if (ok) { const b = 150 * pf(); s.rec.moedas += b; I.felicidade = Math.min(100, I.felicidade + 5); msg.push(`⚔️ Piratas repelidos! O butim rendeu +${fmt(b)} moedas.`, 'bom'); }
+      else { const p = Math.floor(s.rec.moedas * 0.15); s.rec.moedas -= p; I.seguranca = Math.max(0, I.seguranca - 8); msg.push(`⚔️ A defesa falhou: os piratas levaram ${fmt(p)} moedas.`, 'crise'); }
+    } else if (op === 'tributo') {
+      const p = Math.min(s.rec.moedas, Math.max(100, Math.round(s.rec.moedas * 0.2))); s.rec.moedas -= p; msg.push(`💰 Tributo pago (${fmt(p)} moedas). Os piratas foram embora.`, '');
+    } else if (op === 'mercado') {
+      s.rec.moedas += 400 * pf(); I.seguranca = Math.max(0, I.seguranca - 15); s.proxEvento = s.clock + 4 * 60000;
+      msg.push(`🏴‍☠️ Negócio feito no mercado negro: +${fmt(400 * pf())} moedas, mas a vila ficou mais perigosa.`, 'crise');
+    } else {
+      const m = Math.floor(s.rec.moedas * 0.25), w = Math.floor(s.rec.madeira * 0.3), f = Math.floor(s.rec.peixe * 0.3);
+      s.rec.moedas -= m; s.rec.madeira -= w; s.rec.peixe -= f; I.seguranca = Math.max(0, I.seguranca - 10);
+      msg.push(`🏴‍☠️ Ninguém respondeu: os piratas saquearam ${fmt(m)} moedas, ${fmt(w)} madeira e ${fmt(f)} peixe.`, 'crise');
+    }
+  } else if (e.tipo === 'imigrantes') {
+    if (op === 'aceitar') {
+      acolher(e.n);
+      const doenca = Math.random() < 0.4;
+      if (doenca) I.saude = Math.max(0, I.saude - 15);
+      msg.push(`🤝 ${e.n} imigrantes desembarcaram${doenca ? ', mas trouxeram uma gripe forte (−Saúde)' : ''}.${auto ? ' (política da Guarita)' : ''}`, doenca ? 'crise' : 'bom');
+    } else if (op === 'triagem') {
+      s.rec.moedas = Math.max(0, s.rec.moedas - 100); acolher(e.n);
+      msg.push(`🩺 ${e.n} imigrantes passaram pela quarentena e se juntaram à vila.${auto ? ' (política da Guarita)' : ''}`, 'bom');
+    } else msg.push(`🚫 O navio de imigrantes seguiu viagem.${auto ? ' (política da Guarita)' : ''}`, '');
+  } else {
+    if (op === 'libertar') {
+      acolher(e.n); s.moral = Math.min(10, (s.moral || 0) + 4);
+      msg.push(`⛓️‍💥 O navio foi apreendido e ${e.n} pessoas foram libertadas. Elas precisam de casa e comida, e a vila ganhou força moral.`, 'bom');
+    } else msg.push('🚫 O navio negreiro foi expulso do porto.', '');
+  }
+  s.evento = null;
+  $('#evento').hidden = true;
+  toast(msg[0], msg[1]);
+  salvar();
+  atualizarHUD();
+}
+
 function crises() {
   const I = s.ind, r = Math.random;
   if (I.saude < 40 && r() < (40 - I.saude) / 40 * 0.6) {
@@ -856,6 +1007,13 @@ function render(t) {
   ctx.setTransform(dpr * cam.z, 0, 0, dpr * cam.z, dpr * cam.x, dpr * cam.y);
   desenharTiles(t);
   desenharNevoa(t);
+  if (s.evento && !ui.visita) {
+    const img = A[EVENTOS[s.evento.tipo].img];
+    if (img) {
+      const w = TW * 3.2, h = w * img.height / img.width, [cx, cy] = iso(21, 16);
+      ctx.drawImage(img, cx - w / 2, cy - h * 0.8 + Math.sin(t / 700) * 3, w, h);
+    }
+  }
 
   // prédios em ordem de profundidade
   const movendo = ui.placing && ui.placing.mover;
@@ -891,6 +1049,15 @@ function render(t) {
   // camada de interface do canvas (coordenadas de tela)
   ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
   hits = [];
+  if (s.evento && !ui.visita) {
+    const [sx, sy] = paraTela(...iso(21, 16));
+    const y0 = sy - TW * 3.2 * cam.z * 0.9 - 30 + Math.sin(t / 400) * 3;
+    const sel = A.pergaminho_selado || null;
+    ctx.fillStyle = '#f3e3c3'; ctx.strokeStyle = '#5b3b2a'; ctx.lineWidth = 3;
+    ctx.beginPath(); ctx.arc(sx, y0, 20, 0, 7); ctx.fill(); ctx.stroke();
+    if (sel) ctx.drawImage(sel, sx - 15, y0 - 13, 30, 26); else { ctx.font = '20px system-ui'; ctx.fillText('📜', sx, y0 + 1); }
+    hits.push({ x: sx - 24, y: y0 - 24, w: 48, h: 48, fn: mostrarEvento });
+  }
   ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
   for (const { p, topo } of overlays) {
     const n = def(p).size;
@@ -1193,6 +1360,13 @@ function sheetPredio(id) {
     html += `<ul class="linhas">${linhas.map(l => `<li>${l}</li>`).join('')}</ul>`;
   }
   if (p.t === 'prefeitura') html += `<button class="btn azul" data-action="cidade">Impostos e indicadores</button>`;
+  if (p.t === 'fronteira' && p.estado === 'ok') {
+    const pol = s.politica || 'perguntar';
+    html += `<h3>Política de imigração</h3><div class="seg tabs wrap">${[['perguntar', 'Perguntar'], ['aceitar', 'Aceitar todos'], ['triagem', 'Triagem'], ['recusar', 'Recusar']]
+      .map(([k, n]) => `<button class="${pol === k ? 'on' : ''}" data-action="politica" data-p="${k}">${n}</button>`).join('')}</div>
+      <p class="dica">Triagem e quarentena custam 100 moedas por navio e exigem Clínica e Torre da guarda (sem elas, vira "Aceitar todos").</p>`;
+  }
+  if (p.parado) html += `<p class="alerta-txt">Parado: sem ${Object.keys(def(p).consome || {}).join(', ')} no estoque.</p>`;
   if (!d.deco) {
     const n = p.nivel + 1;
     if (n <= nivelMax(p)) {
@@ -1222,10 +1396,11 @@ function sheetLote(id) {
     return html + `<p>${ico('relogio')} Exploração termina em <b>${fmtTempo(rest)}</b></p>
       <button class="btn azul" data-action="acelerar-lote" data-id="${id}">${g ? `Acelerar · ${ico('gemas')} ${g}` : 'Concluir grátis'}</button>`;
   }
-  const { custo, tempo, k } = loteCusto();
-  const mot = k >= pf() ? `Exige Prefeitura nível ${k + 1}` : ocupados() >= s.construtores ? 'Construtores ocupados' : !pode(custo) ? 'Recursos insuficientes' : null;
+  const { custo, tempo } = loteCusto(l);
+  const mot = exigenciaLote(l) || (ocupados() >= s.construtores ? 'Construtores ocupados' : !pode(custo) ? 'Recursos insuficientes' : null);
+  const req = l.req ? [l.req.pf && `Prefeitura nível ${l.req.pf}`, l.req.pop && `${l.req.pop} moradores`].filter(Boolean).join(' e ') : '';
   return html + `<div class="custo">${custoTxt(custo)} · ${ico('relogio')} ${fmtTempo(tempo)}</div>
-    <p class="dica">Cada terreno explorado deixa o próximo 1,8× mais caro. Você pode explorar 1 terreno por nível da Prefeitura.</p>
+    <p class="dica">${l.ilha ? `Ilha nova. ${l.dica || ''} Exige ${req}.` : 'Cada terreno explorado deixa o próximo 1,8× mais caro. Você pode explorar 1 terreno por nível da Prefeitura.'}</p>
     <button class="btn" data-action="explorar" data-id="${id}" ${mot ? 'disabled' : ''}>${mot || 'Explorar terreno'}</button>`;
 }
 
@@ -1730,6 +1905,9 @@ document.addEventListener('click', e => {
       if (a.length >= 2) s.apelido = a.slice(0, 20);
     }
       s.offline = true; salvar(); $('#entrada').hidden = true; toast('Jogando offline. Você pode entrar online depois em 🏛️ Cidade.'); setTimeout(() => oferecerInstalacao(), 1200); return;
+    case 'evento': return decidirEvento(b.dataset.op);
+    case 'evento-depois': $('#evento').hidden = true; return;
+    case 'politica': s.politica = b.dataset.p; toast('Política de imigração atualizada.', 'bom'); break;
     case 'premio-ok': $('#premio').hidden = true; setTimeout(() => oferecerInstalacao(), 800); return;
     case 'instalar-agora':
       if (ui.installEvt) { ui.installEvt.prompt(); ui.installEvt.userChoice.then(r => { if (r.outcome === 'accepted') toast('📲 Instalado! O ícone está na sua tela inicial.', 'bom'); }).catch(() => {}); ui.installEvt = null; }
@@ -1864,6 +2042,8 @@ async function iniciar() {
   atualizarHUD();
   $('#loading').remove();
   requestAnimationFrame(t => { last = t; frame(t); });
+  ui.pronto = true; // a partir daqui podem surgir eventos marítimos
+  if (s.evento) setTimeout(mostrarEvento, 1500);
   iniciarOnline();
   registrarAtualizacoes();
 }
