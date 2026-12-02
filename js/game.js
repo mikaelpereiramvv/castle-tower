@@ -66,7 +66,7 @@ TAM.obra = 2; for (const k in EVENTOS) TAM[EVENTOS[k].img] = 3; TAM.placa_terren
 // ajuste fino de cada arte: largura relativa ao terreno e quanto ela "afunda" no chão
 const ESC = { pinheiro_alto: 0.8, arvore_frutas: 0.85, lampiao: 0.55, arvore: 0.8, farol: 1.15, guarda: 0.75, arvore_natal: 0.8, boneco_neve: 0.8, corvo_cerca: 0.75 };
 const DESCE = { cais_pesca: 0.1, lampiao: 0.02, calcada: 0.17 };
-const ASSETS = ['pergaminho_selado', 'tile_neve', 'tile_agua', 'tile_cais', 'tile_pedra', 'obra', 'placa_terreno', 'nevoa_1', 'nevoa_2', 'cadeado', ...Object.keys(TAM), ...Object.values(ICON_ASSET), ...MORADORES.map(m => m.img)];
+const ASSETS = ['pergaminho_selado', 'tile_neve', 'tile_agua', 'tile_agua_gelo', 'tile_cais', 'tile_pedra', 'obra', 'placa_terreno', 'nevoa_1', 'nevoa_2', 'cadeado', ...Object.keys(TAM), ...Object.values(ICON_ASSET), ...MORADORES.map(m => m.img)];
 
 function processar(im, nome) {
   const c = document.createElement('canvas');
@@ -746,10 +746,12 @@ function montarChao() {
     if (y < CH0 || y >= CH1) continue;
     const pts = losango(x, y);
     if (!terra(x, y)) {
-      poly(pts, '#4f96cf');
-      if (A.tile_agua) { ctx.globalAlpha = 0.3; texturaTile(A.tile_agua, x, y); ctx.globalAlpha = 1; }
+      // mar aberto e, colado nas ilhas, água com placas de gelo
       const perto = terra(x - 1, y) || terra(x, y - 1) || terra(x + 1, y) || terra(x, y + 1) || terra(x - 1, y - 1);
-      if (perto) poly(pts, 'rgba(225,242,255,0.35)');
+      const agua = perto && A.tile_agua_gelo ? A.tile_agua_gelo : A.tile_agua;
+      poly(pts, '#0d567b');
+      if (agua) texturaTile(agua, x, y);
+      else if (perto) poly(pts, 'rgba(225,242,255,0.35)');
       continue;
     }
     if (A.tile_neve) texturaTile(A.tile_neve, x, y);
