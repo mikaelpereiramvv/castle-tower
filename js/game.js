@@ -1038,7 +1038,7 @@ function render(t) {
       const img = A[it.ponte.eixo === 'x' ? 'ponte_x' : 'ponte'];
       if (img) {
         const [bx, by] = iso(it.ponte.x + 2, it.ponte.y + 2), w = TW * 2.1, h = w * img.height / img.width;
-        ctx.drawImage(img, bx - w / 2, by - h + TH * 0.35, w, h);
+        ctx.drawImage(img, bx - w / 2, by - h + TH * 0.1, w, h);
       }
       continue;
     }
