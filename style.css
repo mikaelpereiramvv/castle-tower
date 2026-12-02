@@ -250,3 +250,11 @@ h2, h3, .btn, .chip, #nav button, .ind small, .card b, .nv, .seg button, .rank .
 .escolha-lista .btn small { font-family: inherit; font-size: 13px; opacity: .92; }
 .escolha-lista .selo { font-size: 12px; background: #ffd27a; color: #2a190d; border-radius: 6px; padding: 1px 6px; }
 .codigo { font-family: var(--pixel); font-size: 28px; letter-spacing: 2px; background: #fbf1dc; border: 2px dashed var(--madeira); border-radius: 10px; padding: 12px 6px; -webkit-user-select: all; user-select: all; }
+
+/* eventos marítimos */
+.caixa.evento { max-width: 420px; max-height: 92vh; overflow-y: auto; background: url(assets/pergaminho.png) center / 100% 100% no-repeat, var(--creme); }
+.evento-cena { position: relative; height: 150px; }
+.evento-cena #evento-navio { height: 150px; image-rendering: pixelated; }
+.evento-cena .capitao { position: absolute; right: 0; bottom: -6px; height: 110px; image-rendering: pixelated; }
+#evento-ops { display: flex; flex-direction: column; gap: 2px; }
+#evento-ops .btn small { display: block; font: 12px/1.3 system-ui, sans-serif; opacity: .92; margin-top: 3px; }
