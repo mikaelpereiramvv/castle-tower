@@ -32,7 +32,7 @@ export const LAZER = ['taverna', 'casa_de_jogos', 'casa_de_shows', 'bar_velho'];
 // Ordem do menu de construção
 export const MENU = ['casebre', 'cais', 'serraria', 'feira', 'moinho', 'estaleiro', 'taverna', 'bar_velho', 'clinica', 'guarda', 'igreja', 'pista', 'farol',
   'fronteira', 'prisao', 'termas', 'alambique', 'casa_de_jogos', 'teatro', 'casa_de_shows', 'bateria_de_canhoes',
-  'arvore', 'lampiao', 'calcada', 'barris', 'corvo', 'boneco', 'natal', 'criancas', 'chafariz'];
+  'arvore', 'pinheiro_alto', 'arvore_frutas', 'sebe', 'estufa', 'lampiao', 'calcada', 'barris', 'corvo', 'boneco', 'natal', 'criancas', 'chafariz'];
 
 // max: quantidade permitida por nível da Prefeitura [PF1, PF2, PF3]
 export const B = {
@@ -174,6 +174,28 @@ export const B = {
     parede: '#6f6a66', lado: '#4f4b48', telhado: null, altura: 18,
     custo: { moedas: 1800, madeira: 250 }, tempo: 3600, jobs: 6, seg: 4, unlock: 3, max: [0, 0, 2],
     resumo: 'Defesa forte contra piratas · precisa de água', desc: 'Canhões na costa: repelem ataques piratas com muito mais chance.',
+  },
+  // ---------- verde: limpam o ar (+Ambiente) ----------
+  pinheiro_alto: {
+    nome: 'Pinheiro alto', size: 1, emoji: '🌲', img: 'pinheiro_alto', deco: true, verde: 3,
+    custo: { moedas: 60 }, tempo: 10, unlock: 1, max: [6, 12, 20],
+    resumo: '+3 Ambiente', desc: 'Pinheiro grande: limpa mais o ar que o pinheiro comum.',
+  },
+  arvore_frutas: {
+    nome: 'Azevinho', size: 1, emoji: '🌳', img: 'arvore_frutas', deco: true, verde: 3, fel: 0.5,
+    custo: { moedas: 80 }, tempo: 10, unlock: 1, max: [4, 8, 14],
+    resumo: '+3 Ambiente · +Felicidade leve', desc: 'Árvore de frutinhas vermelhas: limpa o ar e alegra a rua.',
+  },
+  sebe: {
+    nome: 'Sebe viva', size: 2, emoji: '🌿', img: 'sebe', deco: true, verde: 5,
+    custo: { moedas: 120 }, tempo: 20, unlock: 2, max: [0, 6, 12],
+    resumo: '+5 Ambiente', desc: 'Cerca de arbustos: filtra a fumaça das fábricas e serrarias.',
+  },
+  estufa: {
+    nome: 'Estufa', size: 2, emoji: '🪴', img: 'estufa', verde: 10, saude: 2, comida: 0.1,
+    parede: '#cfe8d8', lado: '#9fc7b0', telhado: '#3b2415', altura: 24,
+    custo: { moedas: 600, madeira: 80 }, tempo: 1200, jobs: 3, unlock: 2, max: [0, 1, 2],
+    resumo: '+10 Ambiente · +Saúde · −10% peixe', desc: 'Plantas o ano todo: limpa muito o ar, dá verduras (a vila come menos peixe) e melhora a saúde.',
   },
   arvore: {
     nome: 'Pinheiro', size: 1, emoji: '🌲', img: 'arvore', deco: true, verde: 2,

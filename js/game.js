@@ -64,7 +64,7 @@ for (const t in B) {
 }
 TAM.obra = 2; for (const k in EVENTOS) TAM[EVENTOS[k].img] = 3; TAM.placa_terreno = 2; TAM.nevoa_1 = 2; TAM.nevoa_2 = 2;
 // ajuste fino de cada arte: largura relativa ao terreno e quanto ela "afunda" no chão
-const ESC = { lampiao: 0.55, arvore: 0.8, farol: 1.15, guarda: 0.75, arvore_natal: 0.8, boneco_neve: 0.8, corvo_cerca: 0.75 };
+const ESC = { pinheiro_alto: 0.8, arvore_frutas: 0.85, lampiao: 0.55, arvore: 0.8, farol: 1.15, guarda: 0.75, arvore_natal: 0.8, boneco_neve: 0.8, corvo_cerca: 0.75 };
 const DESCE = { cais_pesca: 0.1, lampiao: 0.02, calcada: 0.17 };
 const ASSETS = ['pergaminho_selado', 'tile_neve', 'tile_agua', 'tile_cais', 'tile_pedra', 'obra', 'placa_terreno', 'nevoa_1', 'nevoa_2', 'cadeado', ...Object.keys(TAM), ...Object.values(ICON_ASSET), ...MORADORES.map(m => m.img)];
 
@@ -517,7 +517,7 @@ function sim(dt) {
   if ((s.acolhidos || 0) > 0) s.acolhidos = Math.max(0, s.acolhidos - dt / 120);
   const lotado = s.pop > popMax + 0.5;
   const I = s.ind, alvo = {};
-  alvo.ambiente = clamp(70 - poll * 3 + Math.min(25, verde), 0, 100);
+  alvo.ambiente = clamp(70 - poll * 3 + Math.min(45, verde), 0, 100); // até +45 de árvores, sebes e estufas
   alvo.saude = clamp(45 + 45 * covS - Math.max(0, poll - 6) * 1.5 + (fome ? -30 : 5) + saudeB, 0, 100);
   alvo.seguranca = clamp(45 + 45 * covG - 60 * unemp + Math.min(10, segB), 0, 100);
   alvo.economia = clamp(15 + 55 * occ + Math.min(30, rendaMin / 3), 0, 100);
