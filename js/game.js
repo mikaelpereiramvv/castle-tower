@@ -66,7 +66,7 @@ TAM.obra = 2; for (const k in EVENTOS) TAM[EVENTOS[k].img] = 3; TAM.placa_terren
 // ajuste fino de cada arte: largura relativa ao terreno e quanto ela "afunda" no chão
 const ESC = { pinheiro_alto: 0.8, arvore_frutas: 0.85, lampiao: 0.55, arvore: 0.8, farol: 1.15, guarda: 0.75, arvore_natal: 0.8, boneco_neve: 0.8, corvo_cerca: 0.75 };
 const DESCE = { cais_pesca: 0.1, lampiao: 0.02, calcada: 0.17 };
-const ASSETS = ['pergaminho_selado', 'tile_neve', 'tile_agua', 'tile_agua_gelo', 'tile_cais', 'tile_pedra', 'obra', 'placa_terreno', 'nevoa_1', 'nevoa_2', 'cadeado', ...Object.keys(TAM), ...Object.values(ICON_ASSET), ...MORADORES.map(m => m.img)];
+const ASSETS = ['ponte', 'ponte_x', 'pergaminho_selado', 'tile_neve', 'tile_agua', 'tile_agua_gelo', 'tile_cais', 'tile_pedra', 'obra', 'placa_terreno', 'nevoa_1', 'nevoa_2', 'cadeado', ...Object.keys(TAM), ...Object.values(ICON_ASSET), ...MORADORES.map(m => m.img)];
 
 function processar(im, nome) {
   const c = document.createElement('canvas');
@@ -1026,10 +1026,22 @@ function render(t) {
     const fantasma = { t: ui.placing.t, x: ui.placing.x, y: ui.placing.y, nivel: orig ? orig.nivel : 1, estado: orig ? orig.estado : 'ok' };
     lista.push({ ghost: true, p: fantasma, k: def(fantasma).piso ? fantasma.x + fantasma.y - 999 : ui.placing.x + ui.placing.y + B[ui.placing.t].size * 2 + 0.5 });
   }
+  // pontes sobre os canais, para as ilhas exploradas
+  for (const l of LOTES) if (l.ponte && s.lotes[l.id] && s.lotes[l.id].estado === 'aberto') {
+    lista.push({ ponte: l.ponte, p: { x: l.ponte.x, y: l.ponte.y }, k: l.ponte.x + l.ponte.y + 4 });
+  }
   lista.sort((a, b) => a.k - b.k || a.p.x - b.p.x);
   const overlays = [];
   for (const it of lista) {
     if (it.npc) { desenharMorador(it.npc, t); continue; }
+    if (it.ponte) {
+      const img = A[it.ponte.eixo === 'x' ? 'ponte_x' : 'ponte'];
+      if (img) {
+        const [bx, by] = iso(it.ponte.x + 2, it.ponte.y + 2), w = TW * 2.1, h = w * img.height / img.width;
+        ctx.drawImage(img, bx - w / 2, by - h + TH * 0.35, w, h);
+      }
+      continue;
+    }
     if (it.ghost) {
       const ok = !motivoInvalido(it.p.t, it.p.x, it.p.y, occPlacing());
       poly(losango(it.p.x, it.p.y, B[it.p.t].size), ok ? 'rgba(60,170,90,0.45)' : 'rgba(200,60,60,0.45)', ok ? '#2f8a4c' : '#a33');

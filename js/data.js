@@ -11,18 +11,19 @@ export const AREA_INICIAL = { x0: 9, y0: 9, x1: 19, y1: 19 }; // começa liberad
 // Terrenos para expandir (custo cresce 1,8x a cada lote comprado)
 // Os 3 primeiros ficam na ilha principal (custo 1000 x 1,8^k, 1 por nível da Prefeitura).
 // Os demais são ILHAS novas, separadas por um canal de água (assim a costa antiga continua costa):
+//   ponte: onde fica a ponte (2x2 sobre o canal) que liga a ilha, ao ser explorada
 //   ilha: true -> o próprio lote é terra firme · custo/tempo fixos · req: exigências mínimas
 export const LOTES = [
   { id: 'oeste', nome: 'Falésias do Oeste', x0: 4, y0: 9, x1: 8, y1: 19 },
   { id: 'leste', nome: 'Platô dos Canhões', x0: 9, y0: 4, x1: 19, y1: 8 },
   { id: 'corvos', nome: 'Enseada dos Corvos', x0: 4, y0: 4, x1: 8, y1: 8 },
-  { id: 'baia', nome: 'Baía dos Navios', ilha: true, x0: 22, y0: 9, x1: 27, y1: 19,
+  { id: 'baia', ponte: { x: 20, y: 14, eixo: 'x' }, nome: 'Baía dos Navios', ilha: true, x0: 22, y0: 9, x1: 27, y1: 19,
     custo: { moedas: 2500, madeira: 300 }, tempo: 1800, req: { pf: 2, pop: 30 }, dica: 'Costa aberta: bom lugar para a Bateria de Canhões.' },
-  { id: 'sal', nome: 'Ilhota do Sal', ilha: true, x0: 9, y0: 22, x1: 19, y1: 26,
+  { id: 'sal', ponte: { x: 14, y: 20, eixo: 'y' }, nome: 'Ilhota do Sal', ilha: true, x0: 9, y0: 22, x1: 19, y1: 26,
     custo: { moedas: 3000, madeira: 350 }, tempo: 2400, req: { pf: 2, pop: 40 }, dica: 'Ilha comprida, boa para indústria e alambiques.' },
-  { id: 'boemia', nome: 'Bairro da Boêmia', ilha: true, x0: 22, y0: 22, x1: 27, y1: 27,
+  { id: 'boemia', ponte: { x: 20, y: 24, eixo: 'x' }, nome: 'Bairro da Boêmia', ilha: true, x0: 22, y0: 22, x1: 27, y1: 27,
     custo: { moedas: 6000, madeira: 600 }, tempo: 3600, req: { pf: 3, pop: 60 }, dica: 'Afastado das casas: ideal para a vida noturna.' },
-  { id: 'gaivotas', nome: 'Cabo das Gaivotas', ilha: true, x0: 22, y0: 3, x1: 27, y1: 7,
+  { id: 'gaivotas', ponte: { x: 20, y: 5, eixo: 'x' }, nome: 'Cabo das Gaivotas', ilha: true, x0: 22, y0: 3, x1: 27, y1: 7,
     custo: { moedas: 8000, madeira: 800 }, tempo: 5400, req: { pf: 3, pop: 80 }, dica: 'Ponta mais distante do arquipélago.' },
 ];
 
