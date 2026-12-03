@@ -1,7 +1,7 @@
 // Service worker: deixa o jogo abrir offline e carregar rápido.
 // Ao publicar uma nova versão, aumente o número abaixo.
-const VERSAO = 'porto-v20';
-const BASE = ['./', 'index.html', 'style.css', 'js/game.js', 'js/data.js', 'js/online.js', 'js/vendor/supabase.js', 'manifest.webmanifest', 'icons/icon-192.png', 'icons/icon-512.png'];
+const VERSAO = 'porto-v21';
+const BASE = ['./', 'index.html', 'style.css', 'js/game.js', 'js/data.js', 'js/online.js', 'js/arena.js', 'js/vendor/supabase.js', 'manifest.webmanifest', 'icons/icon-192.png', 'icons/icon-512.png'];
 
 self.addEventListener('install', e => {
   e.waitUntil(caches.open(VERSAO).then(c => c.addAll(BASE)).then(() => self.skipWaiting()));

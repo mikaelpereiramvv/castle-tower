@@ -4,6 +4,7 @@
 
 import { TW, TH, MAP, ILHA, AREA_INICIAL, LOTES, MENU, B, NPC, PACOTES, MORADORES, LAZER, EVENTOS } from './data.js';
 import * as on from './online.js';
+import * as arena from './arena.js';
 
 const SAVE_KEY = 'portoDoFarol.v1';
 const IND = [
@@ -1487,6 +1488,45 @@ async function carregarRanking(cat) {
   }
   renderSheet();
 }
+// ---------- arena ----------
+// força da ilha para os duelos (vem dos prédios de defesa e da população)
+function forcaIlha() {
+  const ok = t => s.predios.filter(p => p.t === t && p.estado === 'ok');
+  const niv = t => ok(t).reduce((a, p) => a + p.nivel, 0);
+  return {
+    ataque: Math.round(12 + niv('guarda') * 3 + niv('bateria_de_canhoes') * 5 + Math.min(20, s.pop / 10)),
+    defesa: Math.round(Math.min(70, 20 + niv('guarda') * 4 + niv('prisao') * 3 + niv('fronteira') * 2 + s.ind.seguranca / 5)),
+    canhoes: ok('bateria_de_canhoes').length > 0,
+    vida: Math.round(100 + Math.min(100, s.pop) + pf() * 10),
+  };
+}
+function abrirArena() {
+  if (!on.logado()) return toast('Entre online (🏛️ Cidade) para lutar na arena.', 'erro');
+  arena.abrir({
+    sb: on.cliente(),
+    eu: { id: on.cidadeId, nome: s.nome, apelido: s.apelido || 'Capitão' },
+    forca: forcaIlha,
+    toast,
+    tem: (rec, qtd) => (s.rec[rec] || 0) >= qtd,
+    recompensar: (venc, aposta, rivalId) => {
+      let txtAp = '';
+      if (aposta && venc !== 'empate') {
+        const q = aposta.qtd, ganhou = venc === 'eu';
+        if (aposta.rec === 'gemas' && ui.gemasNuvem) {
+          // gemas vivem no servidor: quem perde transfere para quem ganhou
+          if (!ganhou) on.transferirGemas(rivalId, q).then(g => { s.rec.gemas = g; atualizarHUD(); }).catch(() => {});
+          else setTimeout(atualizarGemas, 4000);
+        } else s.rec[aposta.rec] = Math.max(0, (s.rec[aposta.rec] || 0) + (ganhou ? q : -q));
+        txtAp = ` · ${ganhou ? '+' : '−'}${q} ${EMOJI[aposta.rec]} da aposta`;
+      }
+      s.trofeus = Math.max(0, (s.trofeus || 0) + (venc === 'eu' ? 30 : venc === 'ele' ? -15 : 5));
+      const m = venc === 'eu' ? 150 * pf() : venc === 'empate' ? 30 * pf() : 0;
+      s.rec.moedas += m;
+      salvar(); sincronizar(); atualizarHUD();
+      return `${venc === 'eu' ? '+30' : venc === 'ele' ? '−15' : '+5'} troféus (total ${s.trofeus}) ${m ? `· +${fmt(m)} moedas` : ''}${txtAp}`;
+    },
+  });
+}
 function sheetRankingOnline() {
   const cats = [['prosperidade', 'Prosperidade'], ['riqueza', 'Riqueza'], ['seguranca', 'Segurança'], ['saude', 'Saúde'], ['vizinhos', 'Vizinhos']];
   const dados = (ui.rankDados || {})[ui.rankTab];
@@ -1501,7 +1541,7 @@ function sheetRankingOnline() {
       <span class="pos">${ui.rankTab === 'vizinhos' ? '⛵' : i + 1}</span>
       <span class="nm">${esc(c.nome)}<small>${esc(c.apelido)} · Prefeitura ${Number(c.nivel) || 1}${eu ? ' · você' : ''}</small></span><b>${val}</b></li>`;
   }).join('')}</ol>`;
-  return `<h2>🏆 Ranking</h2>
+  return `<h2>🏆 Ranking</h2><button class="btn vermelho" data-action="arena">⚔️ Arena ao vivo: desafiar outro capitão</button>
     <div class="seg tabs wrap">${cats.map(([k, n]) => `<button class="${ui.rankTab === k ? 'on' : ''}" data-action="rank" data-k="${k}">${n}</button>`).join('')}</div>
     <p class="dica">${EXP_RANK[ui.rankTab]}</p>${corpo}
     <p class="dica">Toque numa cidade para visitar. As notas são atualizadas a cada 30 s enquanto cada jogador joga.</p>`;
@@ -1903,6 +1943,7 @@ document.addEventListener('click', e => {
   switch (a) {
     case 'construir': return abrirSheet('construir');
     case 'cidade': return abrirSheet('cidade');
+    case 'arena': fecharSheet(); return abrirArena();
     case 'ranking': abrirSheet('ranking'); if (on.logado()) carregarRanking(ui.rankTab); return;
     case 'entrar': return entrarOnline();
     case 'en-modo': return mostrarEntrada(b.dataset.m);

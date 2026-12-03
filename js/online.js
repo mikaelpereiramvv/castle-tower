@@ -176,3 +176,6 @@ export const minhasGemas = () => rpcNumero('minhas_gemas');
 export const gastarGemas = (qtd, motivo) => rpcNumero('gastar_gemas', { p_qtd: qtd, p_motivo: motivo });
 export const gemasAnuncio = () => rpcNumero('gemas_anuncio');
 export const gemasPrefeitura = nivel => rpcNumero('gemas_prefeitura', { p_nivel: nivel });
+
+export const cliente = () => sb;
+export const transferirGemas = (para, qtd) => rpcNumero('transferir_gemas', { p_para: para, p_qtd: qtd });

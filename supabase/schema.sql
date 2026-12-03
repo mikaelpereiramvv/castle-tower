@@ -714,3 +714,24 @@ drop trigger if exists proteger_nome on public.cidades;
 create trigger proteger_nome
   before update on public.cidades
   for each row execute function public.proteger_nome();
+
+-- ---------- Arena: quem perde um duelo com aposta em gemas transfere para quem ganhou ----------
+create or replace function public.transferir_gemas(p_para uuid, p_qtd integer)
+returns integer
+language plpgsql
+security definer
+set search_path = ''
+as $$
+declare
+  v_de uuid := public.minha_cidade();
+  v_saldo integer;
+begin
+  if p_qtd is null or p_qtd < 1 or p_qtd > 1000 then raise exception 'quantidade inválida'; end if;
+  if p_para = v_de or not exists (select 1 from public.cidades where id = p_para) then raise exception 'vila inválida'; end if;
+  v_saldo := public.mover_gemas(v_de, -p_qtd, 'arena: aposta perdida');
+  perform public.mover_gemas(p_para, p_qtd, 'arena: aposta ganha');
+  return v_saldo;
+end;
+$$;
+revoke all on function public.transferir_gemas(uuid, integer) from public, anon;
+grant execute on function public.transferir_gemas(uuid, integer) to authenticated;
