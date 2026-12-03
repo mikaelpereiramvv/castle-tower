@@ -307,3 +307,5 @@ h2, h3, .btn, .chip, #nav button, .ind small, .card b, .nv, .seg button, .rank .
 .tiro.vai { left: 30%; animation: vai 1s ease-out forwards; } .tiro.volta { right: 30%; transform: scaleX(-1); animation: volta 1s ease-out forwards; }
 @keyframes vai { to { left: 66%; opacity: 0; } } @keyframes volta { to { right: 66%; opacity: 0; } }
 @media (prefers-reduced-motion: reduce) { .exercito, .tiro { animation: none !important; } }
+#loading { background: #033b45; } #loading .logo { width: min(86vw, 460px); image-rendering: pixelated; }
+#entrada .logo-mini { width: 100%; max-width: 300px; margin: 0 auto; image-rendering: pixelated; }
