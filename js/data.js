@@ -32,7 +32,7 @@ export const LAZER = ['taverna', 'casa_de_jogos', 'casa_de_shows', 'bar_velho'];
 
 // Ordem do menu de construção
 export const MENU = ['casebre', 'cais', 'serraria', 'feira', 'moinho', 'estaleiro', 'taverna', 'bar_velho', 'clinica', 'guarda', 'igreja', 'pista', 'farol',
-  'fronteira', 'prisao', 'termas', 'alambique', 'casa_de_jogos', 'teatro', 'casa_de_shows', 'bateria_de_canhoes',
+  'quartel', 'fronteira', 'prisao', 'termas', 'alambique', 'casa_de_jogos', 'teatro', 'casa_de_shows', 'bateria_de_canhoes',
   'arvore', 'pinheiro_alto', 'arvore_frutas', 'sebe', 'estufa', 'lampiao', 'calcada', 'barris', 'corvo', 'boneco', 'natal', 'criancas', 'chafariz'];
 
 // max: quantidade permitida por nível da Prefeitura [PF1, PF2, PF3]
@@ -198,6 +198,12 @@ export const B = {
     custo: { moedas: 600, madeira: 80 }, tempo: 1200, jobs: 3, unlock: 2, max: [0, 1, 2],
     resumo: '+10 Ambiente · +Saúde · −10% peixe', desc: 'Plantas o ano todo: limpa muito o ar, dá verduras (a vila come menos peixe) e melhora a saúde.',
   },
+  quartel: {
+    nome: 'Quartel', size: 2, emoji: '🏰', img: 'quartel', manut: 2,
+    parede: '#8f8a84', lado: '#6a6560', telhado: '#7a3b2e', altura: 30,
+    custo: { moedas: 600, madeira: 120 }, tempo: 1200, jobs: 4, seg: 3, unlock: 2, max: [0, 1, 1],
+    resumo: 'Treina soldados, arqueiros e mosqueteiros', desc: 'Treina as tropas da arena. Cada nível do Quartel deixa as tropas mais fortes e aumenta a capacidade.',
+  },
   arvore: {
     nome: 'Pinheiro', size: 1, emoji: '🌲', img: 'arvore', deco: true, verde: 2,
     custo: { moedas: 30 }, tempo: 5, unlock: 1, max: [10, 20, 30],
@@ -277,6 +283,15 @@ export const PACOTES = [
 
 // ---------- eventos marítimos (pop-ups de decisão) ----------
 // prazo: segundos de jogo até a consequência automática, se ninguém decidir
+// ---------- tropas (treinadas no Quartel) ----------
+// atk/def/vida por unidade · nivel do Quartel multiplica: +25% por nível · quartel: nível mínimo do Quartel
+export const TROPAS = {
+  soldado: { nome: 'Soldado', emoji: '🗡️', img: 'tropa_soldado', custo: { moedas: 30, peixe: 5 }, tempo: 30, atk: 3, def: 2, vida: 10, quartel: 1 },
+  arqueiro: { nome: 'Arqueiro', emoji: '🏹', img: 'tropa_arqueiro', custo: { moedas: 50, madeira: 10 }, tempo: 60, atk: 4, def: 1, vida: 6, quartel: 1 },
+  mosqueteiro: { nome: 'Mosqueteiro', emoji: '🔫', img: 'tropa_mosqueteiro', custo: { moedas: 120, madeira: 20 }, tempo: 180, atk: 8, def: 3, vida: 14, quartel: 2 },
+};
+export const VAGAS_QUARTEL = 20; // vagas por nível do Quartel
+
 export const EVENTOS = {
   pirata: { titulo: 'Piratas à vista!', img: 'navio_pirata', prazo: 180 },
   imigrantes: { titulo: 'Navio de imigrantes', img: 'navio_imigrantes', prazo: 240 },

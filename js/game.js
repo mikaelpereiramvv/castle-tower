@@ -2,7 +2,7 @@
 // Observação: no protótipo a simulação roda no navegador (localStorage).
 // Na versão real, timers e economia vão para o servidor.
 
-import { TW, TH, MAP, ILHA, AREA_INICIAL, LOTES, MENU, B, NPC, PACOTES, MORADORES, LAZER, EVENTOS } from './data.js';
+import { TW, TH, MAP, ILHA, AREA_INICIAL, LOTES, MENU, B, NPC, PACOTES, MORADORES, LAZER, EVENTOS, TROPAS, VAGAS_QUARTEL } from './data.js';
 import * as on from './online.js';
 import * as arena from './arena.js';
 
@@ -535,6 +535,7 @@ function sim(dt) {
 
   st = { popMax, jobs, workers, occ, employed, unemp, rendaMin, impMin, consumo, fome, manut, alvo, covS, covG, poll, greve, mult, defesa, saudeB };
   tickEventos();
+  tickTreino();
 
   if (s.clock >= s.proxCrise) { s.proxCrise = s.clock + 90000; crises(); }
 }
@@ -1375,6 +1376,17 @@ function sheetPredio(id) {
     html += `<ul class="linhas">${linhas.map(l => `<li>${l}</li>`).join('')}</ul>`;
   }
   if (p.t === 'prefeitura') html += `<button class="btn azul" data-action="cidade">Impostos e indicadores</button>`;
+  if (p.t === 'quartel' && p.estado === 'ok') {
+    const tr = s.tropas || {}, fila = s.treino || [];
+    html += `<h3>Tropas · ${totalTropas()}/${vagas()} vagas · nível ${p.nivel} (+${(p.nivel - 1) * 25}% força)</h3>` + Object.entries(TROPAS).map(([k, T]) => {
+      const bloq = p.nivel < T.quartel ? `Quartel nível ${T.quartel}` : totalTropas() >= vagas() ? 'Quartel lotado' : !pode(T.custo) ? 'Recursos insuficientes' : null;
+      return `<div class="oferta"><b><img class="ico" src="assets/${T.img}.png" alt="" onerror="this.remove()"> ${T.emoji} ${T.nome} · ${tr[k] || 0} prontos</b>
+        <small>⚔️ ${T.atk} · 🛡️ ${T.def} · ❤️ ${T.vida} · ${k === 'arqueiro' ? 'flechas ignoram a defesa' : 'luta corpo a corpo'}</small>
+        <div class="custo">${custoTxt(T.custo)} · ${ico('relogio')} ${fmtTempo(T.tempo)}</div>
+        <div class="arena-2"><button class="btn" data-action="treinar" data-t="${k}" data-n="1" ${bloq ? 'disabled' : ''}>${bloq || 'Treinar 1'}</button>
+        <button class="btn azul" data-action="treinar" data-t="${k}" data-n="5" ${bloq ? 'disabled' : ''}>Treinar 5</button></div></div>`;
+    }).join('') + (fila.length ? `<p class="dica">Em treino: ${fila.length} · próximo pronto em ${fmtTempo(Math.max(0, (fila[0].fim - s.clock) / 1000))}</p>` : '');
+  }
   if (p.t === 'fronteira' && p.estado === 'ok') {
     const pol = s.politica || 'perguntar';
     html += `<h3>Política de imigração</h3><div class="seg tabs wrap">${[['perguntar', 'Perguntar'], ['aceitar', 'Aceitar todos'], ['triagem', 'Triagem'], ['recusar', 'Recusar']]
@@ -1490,14 +1502,50 @@ async function carregarRanking(cat) {
 }
 // ---------- arena ----------
 // força da ilha para os duelos (vem dos prédios de defesa e da população)
+// ---------- quartel e tropas ----------
+const quartel = () => s.predios.find(p => p.t === 'quartel' && p.estado === 'ok');
+const totalTropas = () => Object.values(s.tropas || {}).reduce((a, n) => a + n, 0) + (s.treino || []).length;
+const vagas = () => (quartel() ? quartel().nivel * VAGAS_QUARTEL : 0);
+function tickTreino() {
+  const f = s.treino && s.treino[0];
+  if (!f || s.clock < f.fim) return;
+  s.treino.shift();
+  s.tropas = s.tropas || {};
+  s.tropas[f.t] = (s.tropas[f.t] || 0) + 1;
+  if (s.treino[0]) s.treino[0].fim = s.clock + TROPAS[s.treino[0].t].tempo * 1000;
+  if (ui.pronto && !s.treino.length) toast('🏰 Treino concluído! As tropas estão prontas para a arena.', 'bom');
+}
+function treinar(t, n = 1) {
+  const T = TROPAS[t], q = quartel();
+  if (!q || q.nivel < T.quartel) return toast(`Exige Quartel nível ${T.quartel}.`, 'erro');
+  for (let i = 0; i < n; i++) {
+    if (totalTropas() >= vagas()) return toast('Quartel lotado. Melhore o Quartel para mais vagas.', 'erro');
+    if (!pode(T.custo)) return toast('Recursos insuficientes.', 'erro');
+    pagar(T.custo);
+    s.treino = s.treino || [];
+    s.treino.push({ t, fim: s.treino.length ? 0 : s.clock + T.tempo * 1000 });
+  }
+  salvar();
+}
+// baixas depois de um duelo: quem perde perde 25% das tropas, quem ganha 10%
+function baixas(frac) {
+  let perdeu = 0;
+  for (const k in s.tropas || {}) { const p = Math.round(s.tropas[k] * frac); s.tropas[k] -= p; perdeu += p; }
+  return perdeu;
+}
+
 function forcaIlha() {
   const ok = t => s.predios.filter(p => p.t === t && p.estado === 'ok');
   const niv = t => ok(t).reduce((a, p) => a + p.nivel, 0);
+  const mult = quartel() ? 1 + 0.25 * (quartel().nivel - 1) : 1, tr = s.tropas || {};
+  const soma = (campo, filtro = () => true) => Object.entries(tr).filter(([k]) => filtro(k)).reduce((a, [k, n]) => a + n * TROPAS[k][campo] * mult, 0);
   return {
-    ataque: Math.round(12 + niv('guarda') * 3 + niv('bateria_de_canhoes') * 5 + Math.min(20, s.pop / 10)),
-    defesa: Math.round(Math.min(70, 20 + niv('guarda') * 4 + niv('prisao') * 3 + niv('fronteira') * 2 + s.ind.seguranca / 5)),
+    ataque: Math.round(12 + niv('guarda') * 3 + niv('bateria_de_canhoes') * 5 + Math.min(20, s.pop / 10) + soma('atk', k => k !== 'arqueiro')),
+    flechas: Math.round(soma('atk', k => k === 'arqueiro')),
+    defesa: Math.round(Math.min(75, 20 + niv('guarda') * 4 + niv('prisao') * 3 + niv('fronteira') * 2 + s.ind.seguranca / 5 + soma('def') / 4)),
     canhoes: ok('bateria_de_canhoes').length > 0,
-    vida: Math.round(100 + Math.min(100, s.pop) + pf() * 10),
+    vida: Math.round(100 + Math.min(100, s.pop) + pf() * 10 + soma('vida')),
+    tropas: { ...tr },
   };
 }
 function abrirArena() {
@@ -1521,6 +1569,8 @@ function abrirArena() {
       }
       s.trofeus = Math.max(0, (s.trofeus || 0) + (venc === 'eu' ? 30 : venc === 'ele' ? -15 : 5));
       const m = venc === 'eu' ? 150 * pf() : venc === 'empate' ? 30 * pf() : 0;
+      const mortos = baixas(venc === 'ele' ? 0.25 : 0.1);
+      if (mortos) txtAp += ` · ${mortos} tropas perdidas`;
       s.rec.moedas += m;
       salvar(); sincronizar(); atualizarHUD();
       return `${venc === 'eu' ? '+30' : venc === 'ele' ? '−15' : '+5'} troféus (total ${s.trofeus}) ${m ? `· +${fmt(m)} moedas` : ''}${txtAp}`;
@@ -1961,6 +2011,7 @@ document.addEventListener('click', e => {
     }
       s.offline = true; salvar(); $('#entrada').hidden = true; toast('Jogando offline. Você pode entrar online depois em 🏛️ Cidade.'); setTimeout(() => oferecerInstalacao(), 1200); return;
     case 'evento': return decidirEvento(b.dataset.op);
+    case 'treinar': treinar(b.dataset.t, Number(b.dataset.n)); break;
     case 'evento-depois': $('#evento').hidden = true; return;
     case 'politica': s.politica = b.dataset.p; toast('Política de imigração atualizada.', 'bom'); break;
     case 'premio-ok': $('#premio').hidden = true; setTimeout(() => oferecerInstalacao(), 800); return;

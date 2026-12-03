@@ -280,3 +280,5 @@ h2, h3, .btn, .chip, #nav button, .ind small, .card b, .nv, .seg button, .rank .
 .arena-log { padding-left: 18px; font-size: 13px; color: #4a3520; margin: 10px 0 0; }
 .arena-log.novo li:first-child { font-weight: 700; color: #c0473f; }
 .arena-premio { font-family: var(--pixel); font-size: 22px; text-align: center; }
+.arena-2 .btn { font-size: 16px; padding: 8px 4px; display: flex; flex-direction: column; align-items: center; }
+.arena-2 .btn small { font: 11px system-ui, sans-serif; opacity: .9; }
