@@ -30,7 +30,7 @@ function montarTela() {
   if ($('#arena')) return;
   const d = document.createElement('div');
   d.id = 'arena'; d.hidden = true;
-  d.innerHTML = `<div class="arena-caixa">
+  d.innerHTML = `<div id="arena-campo" hidden></div><div class="arena-caixa">
     <button class="fechar" id="arena-sair" aria-label="Sair">✕</button>
     <div id="arena-corpo"></div></div>`;
   document.body.appendChild(d);
@@ -45,7 +45,7 @@ function montarTela() {
     if (a === 'jogada') jogar(b.dataset.j);
     if (a === 'ap-rec') { lobby.aposta.rec = b.dataset.v; telaLobby(); }
     if (a === 'ap-qtd') { lobby.aposta.qtd = Number(b.dataset.v); telaLobby(); }
-    if (a === 'voltar') { sairDuelo(); telaLobby(); }
+    if (a === 'voltar') { sairDuelo(); $('#arena').classList.remove('em-duelo'); desenharCampo(null); telaLobby(); }
   });
 }
 
@@ -83,6 +83,7 @@ export async function abrir(ctx) {
 
 function fechar() {
   sairDuelo(true);
+  $('#arena').classList.remove('em-duelo'); $('#arena-campo').hidden = true;
   if (lobby) { lobby.canal.untrack(); C.sb.removeChannel(lobby.canal); lobby = null; }
   $('#arena').hidden = true;
 }
@@ -140,6 +141,8 @@ function entrarDuelo(sala, rival, forcaRival, souA, aposta) {
     forca: { eu, ele: forcaRival }, jogadas: {}, log: [], recarga: { eu: 0, ele: 0 },
   };
   lobby.canal.track({ ...C.eu, forca: eu, livre: false });
+  $('#arena').classList.add('em-duelo');
+  setTimeout(() => desenharCampo(null), 0);
   duelo.canal = C.sb.channel(sala, { config: { presence: { key: C.eu.id }, broadcast: { self: false } } });
   duelo.canal
     .on('broadcast', { event: 'jogada' }, ({ payload }) => {
@@ -201,6 +204,7 @@ function tentarResolver() {
     duelo.recarga[q] = j[q] === 'canhoes' ? 2 : Math.max(0, duelo.recarga[q] - 1);
     duelo.vida[q] = Math.max(0, duelo.vida[q] - (dano[q] || 0));
   }
+  desenharCampo(j);
   duelo.log.unshift(`Rodada ${r}: você ${JOGADAS[j.eu].emoji} ${dano.ele || 0} de dano · ${esc(duelo.rival.apelido)} ${JOGADAS[j.ele].emoji} ${dano.eu || 0}`);
   const fimEu = duelo.vida.eu <= 0, fimEle = duelo.vida.ele <= 0;
   if (fimEu || fimEle || r >= 12) {
@@ -230,6 +234,32 @@ function sairDuelo(fechando) {
   if (lobby && !fechando) lobby.canal.track({ ...C.eu, forca: C.forca(), livre: true });
 }
 
+// ---------- campo de batalha (tropas sobre a praça) ----------
+const TIPOS = [['soldado', '🗡️'], ['arqueiro', '🏹'], ['mosqueteiro', '🔫']];
+function exercito(f) {
+  const tr = (f && f.tropas) || {};
+  let lista = TIPOS.filter(([k]) => tr[k] > 0).map(([k, e]) => ({ k, e, n: tr[k] }));
+  if (!lista.length) lista = [{ k: 'soldado', e: '🗡️', n: 0, milicia: true }]; // sem tropas: milícia da vila
+  return lista;
+}
+function ladoHtml(q) {
+  return exercito(duelo.forca[q]).map((t, i) => {
+    const vis = Math.max(1, Math.min(4, Math.ceil(t.n / 3)));
+    const figs = Array.from({ length: vis }, () => `<span class="tropa"><img src="assets/tropa_${t.k}.png" alt="" onerror="this.nextElementSibling.hidden=false;this.remove()"><i hidden>${t.e}</i></span>`).join('');
+    return `<div class="fileira" style="--i:${i}">${figs}<b>${t.milicia ? 'milícia' : '×' + t.n}</b></div>`;
+  }).join('');
+}
+function desenharCampo(j) {
+  const c = $('#arena-campo');
+  if (!duelo) { c.hidden = true; return; }
+  c.hidden = false;
+  const fx = (q, jo) => !jo ? '' : jo === 'atacar' ? 'avanca' : jo === 'defender' ? 'escudo' : jo === 'flechas' ? 'atira' : 'canhao';
+  c.innerHTML = `<div class="exercito eu ${fx('eu', j && j.eu)}">${ladoHtml('eu')}</div>
+    <div class="exercito ele ${fx('ele', j && j.ele)}">${ladoHtml('ele')}</div>
+    ${j && (j.eu === 'flechas' || j.eu === 'canhoes') ? `<span class="tiro vai">${j.eu === 'flechas' ? '➶➶➶' : '💥'}</span>` : ''}
+    ${j && (j.ele === 'flechas' || j.ele === 'canhoes') ? `<span class="tiro volta">${j.ele === 'flechas' ? '➶➶➶' : '💥'}</span>` : ''}`;
+}
+
 function barra(q) {
   const v = duelo.vida[q], m = duelo.max[q];
   return `<div class="arena-vida"><i style="width:${(v / m) * 100}%"></i><span>❤️ ${v}/${m}</span></div>`;
@@ -251,5 +281,5 @@ function telaDuelo(resolveu) {
     </div>
     <p class="dica">${j.eu ? (j.ele ? 'Resolvendo…' : `Você escolheu ${JOGADAS[j.eu].nome}. Esperando ${esc(duelo.rival.apelido)}…`) : 'Escolha sua jogada!'}</p>
     <div class="arena-2">${['atacar', 'flechas', 'defender', 'canhoes'].map(botao).join('')}</div>
-    <ol class="arena-log ${resolveu ? 'novo' : ''}">${duelo.log.slice(0, 4).map(l => `<li>${l}</li>`).join('')}</ol>`);
+    <ol class="arena-log ${resolveu ? 'novo' : ''}">${duelo.log.slice(0, 2).map(l => `<li>${l}</li>`).join('')}</ol>`);
 }
