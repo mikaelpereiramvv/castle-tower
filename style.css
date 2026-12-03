@@ -260,7 +260,7 @@ h2, h3, .btn, .chip, #nav button, .ind small, .card b, .nv, .seg button, .rank .
 #evento-ops .btn small { display: block; font: 12px/1.3 system-ui, sans-serif; opacity: .92; margin-top: 3px; }
 
 /* arena */
-#arena { position: fixed; inset: 0; z-index: 9; background: rgba(20, 12, 6, .78) url(assets/arena_fundo.png) center / cover no-repeat; display: flex; align-items: center; justify-content: center; padding: 12px; }
+#arena { position: fixed; inset: 0; z-index: 9; background: #0b1a33 url(assets/arena_fundo.jpg) center / cover no-repeat; display: flex; align-items: center; justify-content: center; padding: 12px; }
 .arena-caixa { position: relative; background: var(--creme); border: 5px solid var(--madeira); outline: 3px solid #2a190d; border-radius: 14px; padding: 16px; width: 100%; max-width: 460px; max-height: 92vh; overflow-y: auto; }
 .arena-eu, .arena-convite { background: #fbf1dc; border: 2px solid var(--borda); border-radius: 12px; padding: 10px; display: flex; flex-direction: column; gap: 4px; }
 .arena-convite { border-color: #c0473f; animation: pisca 1s infinite; }
