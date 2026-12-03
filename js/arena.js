@@ -97,7 +97,7 @@ function telaLobby() {
   let html = `<h2>⚔️ Arena ao vivo</h2><p class="sub">Desafie outro capitão que esteja online agora. Cada rodada tem ${RODADA_S} segundos.</p>
     <p class="arena-eu"><b>${esc(C.eu.nome)}</b><br><small>${forcaTxt(f)}</small></p>`;
   const ap = lobby.aposta, falta = ap.qtd && !C.tem(ap.rec, ap.qtd);
-  html += `<div class="arena-eu"><b>💰 Prêmio do duelo</b><small>O vencedor leva o valor apostado pelos dois.</small>
+  html += `<div class="arena-eu"><b><img class="ico" src="assets/icone_aposta.png" alt=""> Prêmio do duelo</b><small>O vencedor leva o valor apostado pelos dois.</small>
     <div class="seg tabs wrap">${Object.entries(RECURSOS).map(([k, n]) => `<button class="${ap.rec === k ? 'on' : ''}" data-arena="ap-rec" data-v="${k}">${n}</button>`).join('')}</div>
     <div class="seg tabs wrap">${VALORES.map(v => `<button class="${ap.qtd === v ? 'on' : ''}" data-arena="ap-qtd" data-v="${v}">${v || 'Nada'}</button>`).join('')}</div>
     ${falta ? '<small class="erro">Você não tem esse valor.</small>' : ''}</div>`;
@@ -220,7 +220,7 @@ function terminar(venc, motivo = '') {
   duelo.fim = true;
   clearInterval(timer);
   const premio = C.recompensar(venc, duelo.aposta, duelo.rival.id);
-  const titulo = venc === 'eu' ? '🏆 Vitória!' : venc === 'ele' ? '💀 Derrota' : '🤝 Empate';
+  const titulo = venc === 'eu' ? '<img class="ico" style="width:32px;height:32px" src="assets/icone_trofeu_arena.png" alt=""> Vitória!' : venc === 'ele' ? '💀 Derrota' : '🤝 Empate';
   corpo(`<h2>${titulo}</h2><p class="sub">${motivo}</p><p class="arena-premio">${premio}</p>
     <ol class="arena-log">${duelo.log.slice(0, 6).map(l => `<li>${l}</li>`).join('')}</ol>
     <button class="btn" data-arena="voltar">Voltar ao porto da arena</button>`);
