@@ -1680,10 +1680,25 @@ async function checarPresentes() {
   try {
     const lista = await on.resgatarPresentes();
     if (!lista.length) return;
+    const casa = ui.minha || s, itens = [];
     let total = 0;
-    for (const p of lista) total += p.gemas;
-    if (ui.gemasNuvem) (ui.minha || s).rec.gemas = await on.minhasGemas(); // o servidor já somou no saldo
-    else registrarCreditos(lista.map(p => ({ chave: 'p:' + p.id, rec: 'gemas', qtd: p.gemas })));
+    for (const p of lista) {
+      const r = p.recurso || 'gemas';
+      if (r === 'gemas') { total += p.gemas; continue; }
+      if (['moedas', 'madeira', 'peixe'].includes(r)) { registrarCreditos([{ chave: 'p:' + p.id, rec: r, qtd: p.gemas }]); itens.push(`${EMOJI[r]} +${fmt(p.gemas)}`); }
+      if (r === 'prefeitura') {
+        const pr = casa.predios.find(q => q.t === 'prefeitura'), nv = clamp(p.gemas, 1, B.prefeitura.niveis.length);
+        if (pr && pr.nivel < nv) { pr.nivel = nv; pr.estado = 'ok'; delete pr.alvo; casa.pfPremiado = Math.max(casa.pfPremiado || 1, nv); }
+        itens.push(`🏛️ Prefeitura nível ${nv}`);
+      }
+      if (r === 'construtores') { casa.construtores = Math.max(casa.construtores || 2, Math.min(5, p.gemas)); itens.push(`🔨 ${casa.construtores} construtores`); }
+      if (r === 'terrenos') { for (const l of LOTES) if (!l.ilha) casa.lotes[l.id] = { estado: 'aberto' }; itens.push('🗺️ terrenos explorados'); }
+    }
+    if (total) {
+      if (ui.gemasNuvem) casa.rec.gemas = await on.minhasGemas(); // o servidor já somou no saldo
+      else registrarCreditos(lista.filter(p => (p.recurso || 'gemas') === 'gemas').map(p => ({ chave: 'p:' + p.id, rec: 'gemas', qtd: p.gemas })));
+    }
+    ui.premioExtra = itens.join(' · ');
     salvar();
     atualizarHUD();
     sincronizar();
@@ -1698,7 +1713,8 @@ async function checarPresentes() {
 function mostrarPremio(titulo, texto, gemas) {
   $('#premio-titulo').textContent = titulo;
   $('#premio-texto').textContent = texto;
-  $('#premio-gemas').innerHTML = `${ico('gemas')} ${fmt(gemas)} gemas`;
+  $('#premio-gemas').innerHTML = (gemas ? `${ico('gemas')} ${fmt(gemas)} gemas` : '') + (ui.premioExtra ? `<small style="display:block;font-size:18px">${esc(ui.premioExtra)}</small>` : '');
+  ui.premioExtra = '';
   $('#premio').hidden = false;
 }
 

@@ -100,3 +100,11 @@ select h.id, h.salvo_em at time zone 'America/Maceio' as salvo_em, h.pop, h.nive
 
 -- 12) Restaurar uma vila para uma cópia (use o id da consulta 11)
 -- select public.restaurar_vila(123);
+
+-- 13) Dar recursos, Prefeitura, construtores ou terrenos (chegam como presente, mesmo com o jogo aberto)
+-- select public.dar_recurso('Nome da Cidade', 'moedas', 40000, 'Ajuda para reconstruir');
+-- select public.dar_recurso('Nome da Cidade', 'madeira', 8000);
+-- select public.dar_recurso('Nome da Cidade', 'peixe', 3000);
+-- select public.dar_recurso('Nome da Cidade', 'prefeitura', 3);   -- sobe até o nível 3
+-- select public.dar_recurso('Nome da Cidade', 'construtores', 4); -- até 4 construtores
+-- select public.dar_recurso('Nome da Cidade', 'terrenos', 1);     -- abre os 3 terrenos da ilha principal

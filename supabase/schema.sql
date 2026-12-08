@@ -203,6 +203,11 @@ create table if not exists public.presentes (
   resgatado_em  timestamptz
 );
 create index if not exists presentes_para on public.presentes (para) where resgatado_em is null;
+-- recurso do presente: gemas (saldo no servidor) ou algo que o jogo aplica na vila ao abrir
+alter table public.presentes add column if not exists recurso text not null default 'gemas';
+alter table public.presentes drop constraint if exists presentes_recurso_check;
+alter table public.presentes add constraint presentes_recurso_check
+  check (recurso in ('gemas', 'moedas', 'madeira', 'peixe', 'prefeitura', 'construtores', 'terrenos'));
 
 -- Sem políticas: jogadores não leem nem escrevem direto; só resgatam pela função abaixo.
 alter table public.presentes enable row level security;
@@ -400,7 +405,9 @@ begin
      where para = v_cidade and resgatado_em is null
     returning *
   loop
-    perform public.mover_gemas(v_cidade, r.gemas, 'presente: ' || r.motivo);
+    if r.recurso = 'gemas' then
+      perform public.mover_gemas(v_cidade, r.gemas, 'presente: ' || r.motivo);
+    end if;
     return next r;
   end loop;
   return;
@@ -796,3 +803,28 @@ begin
 end;
 $$;
 revoke all on function public.restaurar_vila(bigint) from public, anon, authenticated;
+
+-- Só para o criador do jogo: dar recursos, nível da Prefeitura, construtores ou terrenos a uma vila.
+-- Chegam como presente (com aviso) na próxima vez que o jogador abrir o jogo, mesmo se ele estiver jogando.
+--   recurso: 'moedas' | 'madeira' | 'peixe' (soma a quantidade)
+--            'prefeitura' (sobe a Prefeitura até o nível) | 'construtores' (até essa quantidade, máx. 5)
+--            'terrenos' (abre os 3 terrenos da ilha principal; quantidade = 1)
+create or replace function public.dar_recurso(p_cidade text, p_recurso text, p_qtd integer, p_motivo text default 'Presente do criador do jogo')
+returns text
+language plpgsql
+security definer
+set search_path = ''
+as $$
+declare
+  v_n integer;
+  v_id text;
+begin
+  select count(*), min(id::text) into v_n, v_id from public.cidades
+   where lower(nome) = lower(trim(p_cidade)) or id::text = trim(p_cidade);
+  if v_n = 0 then raise exception 'Nenhuma cidade encontrada com o nome "%"', p_cidade;
+  elsif v_n > 1 then raise exception 'Há % cidades com esse nome. Use o id da cidade.', v_n; end if;
+  insert into public.presentes (para, gemas, motivo, recurso) values (v_id::uuid, p_qtd, p_motivo, p_recurso);
+  return format('%s %s enviados para %s. Chegam em até 1 minuto, com aviso na tela.', p_qtd, p_recurso, p_cidade);
+end;
+$$;
+revoke all on function public.dar_recurso(text, text, integer, text) from public, anon, authenticated;

@@ -1,6 +1,6 @@
 // Service worker: deixa o jogo abrir offline e carregar rápido.
 // Ao publicar uma nova versão, aumente o número abaixo.
-const VERSAO = 'porto-v27';
+const VERSAO = 'porto-v28';
 const BASE = ['./', 'index.html', 'style.css', 'js/game.js', 'js/data.js', 'js/online.js', 'js/arena.js', 'js/vendor/supabase.js', 'manifest.webmanifest', 'icons/icon-192.png', 'icons/icon-512.png'];
 
 self.addEventListener('install', e => {
