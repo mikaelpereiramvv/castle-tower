@@ -735,3 +735,64 @@ end;
 $$;
 revoke all on function public.transferir_gemas(uuid, integer) from public, anon;
 grant execute on function public.transferir_gemas(uuid, integer) to authenticated;
+
+-- ---------- Histórico das vilas (cópia de segurança automática) ----------
+-- A cada salvamento, se a última cópia tiver mais de 30 minutos, guarda a versão ANTERIOR da vila.
+-- Mantém as 60 cópias mais recentes de cada vila (cerca de 1 a 2 dias de jogo).
+create table if not exists public.cidades_historico (
+  id         bigint generated always as identity primary key,
+  cidade_id  uuid not null references public.cidades (id) on delete cascade,
+  nome       text, apelido text, pop integer, nivel smallint,
+  estado     jsonb not null,
+  salvo_em   timestamptz not null,
+  criado_em  timestamptz not null default now()
+);
+create index if not exists cidades_historico_cidade on public.cidades_historico (cidade_id, criado_em desc);
+alter table public.cidades_historico enable row level security;
+revoke all on public.cidades_historico from anon, authenticated;
+
+create or replace function public.guardar_historico()
+returns trigger
+language plpgsql
+security definer
+set search_path = ''
+as $$
+begin
+  if new.estado is distinct from old.estado and not exists (
+    select 1 from public.cidades_historico where cidade_id = old.id and criado_em > now() - interval '30 minutes'
+  ) then
+    insert into public.cidades_historico (cidade_id, nome, apelido, pop, nivel, estado, salvo_em)
+    values (old.id, old.nome, old.apelido, old.pop, old.nivel, old.estado, old.atualizado_em);
+    delete from public.cidades_historico
+     where cidade_id = old.id and id not in (
+       select id from public.cidades_historico where cidade_id = old.id order by criado_em desc limit 60);
+  end if;
+  return new;
+end;
+$$;
+revoke all on function public.guardar_historico() from public, anon, authenticated;
+drop trigger if exists guardar_historico on public.cidades;
+create trigger guardar_historico
+  before update on public.cidades
+  for each row execute function public.guardar_historico();
+
+-- Só para o criador do jogo: devolve uma vila para uma cópia do histórico (o jogador vê ao reabrir o jogo)
+create or replace function public.restaurar_vila(p_historico bigint)
+returns text
+language plpgsql
+security definer
+set search_path = ''
+as $$
+declare h public.cidades_historico;
+begin
+  select * into h from public.cidades_historico where id = p_historico;
+  if h.id is null then raise exception 'cópia % não encontrada', p_historico; end if;
+  update public.cidades
+     set estado = jsonb_set(h.estado, '{lastReal}', to_jsonb((extract(epoch from now()) * 1000)::bigint))
+                  || jsonb_build_object('dispositivo', 'restauracao'),
+         pop = h.pop, nivel = h.nivel, atualizado_em = now()
+   where id = h.cidade_id;
+  return format('Vila %s restaurada para a versão de %s.', h.nome, to_char(h.salvo_em at time zone 'America/Maceio', 'DD/MM HH24:MI'));
+end;
+$$;
+revoke all on function public.restaurar_vila(bigint) from public, anon, authenticated;

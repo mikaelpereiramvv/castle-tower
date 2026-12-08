@@ -89,3 +89,14 @@ select c.id, c.nome, c.apelido, c.pop, c.nivel, c.criado_em, c.atualizado_em,
  where c.nome = 'Porto do Farol' or c.apelido = 'Intendente'
     or lower(c.nome) in (select lower(nome) from public.cidades group by lower(nome) having count(*) > 1)
  order by lower(c.nome), c.criado_em;
+
+-- 11) Cópias de segurança de uma vila (troque o nome); a mais recente primeiro
+select h.id, h.salvo_em at time zone 'America/Maceio' as salvo_em, h.pop, h.nivel,
+       jsonb_array_length(h.estado -> 'predios') as predios
+  from public.cidades_historico h
+  join public.cidades c on c.id = h.cidade_id
+ where lower(c.nome) = lower('Vila do Tcheetchee')
+ order by h.criado_em desc;
+
+-- 12) Restaurar uma vila para uma cópia (use o id da consulta 11)
+-- select public.restaurar_vila(123);

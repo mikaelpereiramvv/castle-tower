@@ -138,7 +138,7 @@ function equilibrar() {
   s.ind.felicidade = clamp(0.25 * (s.ind.saude + s.ind.seguranca + s.ind.ambiente + s.ind.economia) + 5, 0, 100);
 }
 function salvar() {
-  if (ui.visita) return;
+  if (ui.visita || s.copiaDeVisita) return;
   try { s.lastReal = Date.now(); localStorage.setItem(SAVE_KEY, JSON.stringify(s, (k, v) => (k === '_r' ? undefined : v))); } catch (e) { /* cheio ou bloqueado */ }
 }
 // calcula o que a cidade produziu enquanto o jogador esteve fora (até 8 h)
@@ -1607,18 +1607,21 @@ function sanitizar(e) {
   if (!predios.some(p => p.t === 'prefeitura')) predios.push({ id: 999, t: 'prefeitura', x: 13, y: 13, nivel: 1, estado: 'ok', estoque: 0 });
   const lotes = {};
   for (const l of LOTES) if (e && e.lotes && e.lotes[l.id] && e.lotes[l.id].estado === 'aberto') lotes[l.id] = { estado: 'aberto' };
-  return { ...novoJogo(), predios, lotes, pop: num(e && e.pop, 0, 1e6) };
+  return { ...novoJogo(), predios, lotes, pop: num(e && e.pop, 0, 1e6), copiaDeVisita: true };
 }
 async function visitar(id) {
-  if (!on.logado()) return;
+  // um toque duplo abria duas visitas ao mesmo tempo, e a segunda guardava a cidade VISITADA
+  // como se fosse a casa do jogador; ao voltar, ele ficava com a vila do vizinho
+  if (!on.logado() || ui.navegando) return;
+  ui.navegando = true;
   toast('⛵ Navegando até a cidade…');
   try {
     const c = await on.cidade(id);
     if (!c || !c.estado) return toast('Cidade não encontrada.', 'erro');
-    salvar();
+    if (!ui.visita) salvar();
     pararPosicionar();
     fecharSheet();
-    ui.minha = s;
+    if (!ui.minha) ui.minha = s; // a casa só é guardada uma vez, nunca a cidade de outro
     s = sanitizar(c.estado);
     ui.visita = { id: c.id, nome: c.nome, apelido: c.apelido };
     for (const q of ['#nav', '#top', '#inds']) $(q).hidden = true;
@@ -1629,11 +1632,13 @@ async function visitar(id) {
   } catch (e) {
     console.warn(e);
     toast('Não foi possível visitar agora.', 'erro');
-  }
+  } finally { ui.navegando = false; }
 }
 function voltarParaCasa() {
   if (!ui.visita) return;
-  s = ui.minha; ui.minha = null; ui.visita = null;
+  if (ui.minha && !ui.minha.copiaDeVisita) s = ui.minha;
+  else { try { s = JSON.parse(localStorage.getItem(SAVE_KEY)) || s; } catch (e) { /* mantém */ } } // segurança extra
+  ui.minha = null; ui.visita = null;
   fecharSheet();
   for (const q of ['#nav', '#top', '#inds']) $(q).hidden = false;
   $('#visita').hidden = true;
@@ -1743,7 +1748,7 @@ function linhaNuvem() {
 }
 let sincronizando = false;
 async function sincronizar() {
-  if (!on.logado() || ui.visita || sincronizando || puxando) return;
+  if (!on.logado() || ui.visita || sincronizando || puxando || s.copiaDeVisita) return;
   sincronizando = true;
   try { salvar(); await on.salvar(linhaNuvem()); ui.nuvemOk = Date.now(); }
   catch (e) { console.warn('Falha ao salvar na nuvem', e); }
